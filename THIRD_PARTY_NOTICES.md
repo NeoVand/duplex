@@ -15,3 +15,5 @@ DM Sans is distributed under the SIL Open Font License. [Font license](static/fo
 The example reply were generated locally by the Haru browser model using a synthesized prompt and reference voice. The published sample contains Haru’s output.
 
 The AmphionLive browser export adapts the Thinker, audio projector, fusion, yield head and streaming encoder from the AmphionTeam release. It changes weight formats and graph execution for browser WebGPU. Model files retain the associated license and notice files. The original checkpoints incorporate Qwen, MiMo and NVIDIA Nemotron components. [AmphionLive source and Apache 2.0 license](https://github.com/AmphionTeam/AmphionLive/tree/ccd990a03658303f7becec8d32bcdc4c94b2be1a) · [Browser model licenses](https://huggingface.co/mohsenvand/AmphionLive-1.0-WebGPU/tree/main)
+
+Supertonic provides the local English speech fallback. Duplex downloads the ONNX Community export and F1 voice under their published terms. [Supertonic model card](https://huggingface.co/onnx-community/Supertonic-TTS-ONNX)

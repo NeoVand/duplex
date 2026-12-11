@@ -1,6 +1,7 @@
 import { DuplexAudio, microphoneError } from '../haru/audio';
 import { rms } from '../haru/trace';
 import type { StudioSnapshot } from './catalog';
+import type { SpeechResult } from './speech.worker';
 import type { Command, Reply } from './protocol';
 
 export class AmphionSession {
@@ -14,6 +15,11 @@ export class AmphionSession {
 	private voice?: SpeechSynthesisVoice;
 	private speaking = false;
 	private speechEpoch = 0;
+	private speechWorker?: Worker;
+	private phrases: string[] = [];
+	private rendering = false;
+	private voiceStatus = '';
+	private voiceFailed = false;
 
 	constructor(private readonly update: (state: Partial<StudioSnapshot>) => void) {}
 
@@ -26,6 +32,7 @@ export class AmphionSession {
 			if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
 			this.audio = new DuplexAudio(16000, 2560);
 			this.audio.setMuted(this.muted);
+			this.audio.setVolume(this.volume);
 			this.update({ phase: 'loading', status: 'Checking WebGPU', progress: null });
 			await this.audio.activate();
 			if (this.ended) return;
@@ -57,7 +64,7 @@ export class AmphionSession {
 								? 'GPU is catching up'
 								: this.speaking
 									? 'Speaking'
-									: 'Listening'
+									: this.voiceStatus || 'Listening'
 					});
 					this.drain();
 				},
@@ -106,15 +113,17 @@ export class AmphionSession {
 		}
 	}
 	private speak(text: string) {
-		if (!this.volume || !('speechSynthesis' in window)) return;
+		if (!this.volume) return;
 		const synth = window.speechSynthesis;
-		const voices = synth.getVoices().filter((v) => v.localService);
+		const voices = synth?.getVoices().filter((v) => v.localService) ?? [];
 		this.voice ??=
 			voices.find((v) => v.lang.startsWith('en') && v.default) ??
 			voices.find((v) => v.lang.startsWith('en')) ??
 			voices[0];
 		if (!this.voice) {
-			this.update({ status: 'Install a device voice to hear the transcript' });
+			if (this.voiceFailed) return;
+			this.phrases.push(text);
+			this.renderPhrase();
 			return;
 		}
 		const utterance = new SpeechSynthesisUtterance(text);
@@ -135,8 +144,47 @@ export class AmphionSession {
 		};
 		synth.speak(utterance);
 	}
+	private renderPhrase() {
+		if (this.rendering || this.voiceFailed || this.ended || !this.phrases.length) return;
+		if (!this.speechWorker) {
+			this.voiceStatus = 'Loading the local English voice';
+			this.speechWorker = new Worker(new URL('./speech.worker.ts', import.meta.url), {
+				type: 'module'
+			});
+			this.speechWorker.onerror = () => this.speechFailure();
+			this.speechWorker.onmessage = ({ data }: MessageEvent<SpeechResult>) => {
+				this.rendering = false;
+				if ('error' in data) {
+					this.speechFailure();
+					return;
+				}
+				if (!this.ended && data.epoch === this.speechEpoch && this.volume) {
+					this.voiceStatus = '';
+					this.speaking = true;
+					this.update({ status: 'Speaking', output: 0.55 });
+					this.audio?.playClip(data.pcm, data.rate, () => {
+						if (!this.ended && data.epoch === this.speechEpoch) {
+							this.speaking = false;
+							this.update({ output: 0 });
+						}
+					});
+				}
+				this.renderPhrase();
+			};
+		}
+		this.rendering = true;
+		this.speechWorker.postMessage({ text: this.phrases.shift(), epoch: this.speechEpoch });
+	}
+	private speechFailure() {
+		this.voiceFailed = true;
+		this.phrases = [];
+		this.voiceStatus = 'Voice unavailable. Read the transcript or reconnect to retry.';
+		this.update({ status: this.voiceStatus });
+	}
 	private cancelSpeech() {
 		this.speechEpoch++;
+		this.phrases = [];
+		this.audio?.cancelClips();
 		this.speaking = false;
 		window.speechSynthesis?.cancel();
 		this.update({ output: 0 });
@@ -148,6 +196,7 @@ export class AmphionSession {
 	}
 	setVolume(value: number) {
 		this.volume = value;
+		this.audio?.setVolume(value);
 		if (!value) this.cancelSpeech();
 	}
 	private fail(message: string) {
@@ -166,6 +215,8 @@ export class AmphionSession {
 		this.ended = true;
 		this.worker?.terminate();
 		this.worker = undefined;
+		this.speechWorker?.terminate();
+		this.speechWorker = undefined;
 		this.queue = [];
 		this.audio?.close();
 		this.cancelSpeech();

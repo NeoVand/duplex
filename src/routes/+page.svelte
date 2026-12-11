@@ -55,13 +55,15 @@
 			: 0
 	);
 	let inputLevel = $derived(inCall && !snapshot.muted ? bounded(snapshot.input) : 0);
-	let deviceOutput = $derived(model.family === 'AmphionLive' && !nowPlaying);
+	let showsSpeechActivity = $derived(model.family === 'AmphionLive' && !nowPlaying);
 	let outputMode = $derived(
 		model.family === 'Haru'
 			? 'Model audio'
 			: hasDeviceVoice === false
-				? 'Transcript only'
-				: 'Device voice'
+				? 'Supertonic (English)'
+				: hasDeviceVoice
+					? 'Device voice'
+					: 'Local voice'
 	);
 	let outputLevel = $derived(
 		nowPlaying ? sampleLevel : inCall && outputOn ? bounded(snapshot.output) : 0
@@ -241,7 +243,7 @@
 						<span><i class="channel-dot input"></i>Mic input</span><span>
 							<i class="channel-dot output"></i>{nowPlaying
 								? 'Haru sample'
-								: deviceOutput
+								: showsSpeechActivity
 									? 'Voice activity'
 									: 'Model output'}
 						</span>
@@ -279,8 +281,8 @@
 						<Icon name={outputOn ? 'sound' : 'silent'} size={18} />
 					</button>
 					<div class="meter-block">
-						<span>{deviceOutput ? 'Device voice' : 'Speaker'}</span>
-						{#if deviceOutput}
+						<span>{showsSpeechActivity ? 'Voice output' : 'Speaker'}</span>
+						{#if showsSpeechActivity}
 							<small class={['voice-activity', { speaking: inCall && outputLevel > 0 }]}>
 								<i></i>{!outputOn ? 'Muted' : inCall && outputLevel > 0 ? 'Speaking' : 'Idle'}
 							</small>
@@ -301,7 +303,8 @@
 			<div class="select-shell">
 				<span class="model-glyph" aria-hidden="true"><Icon name="layers" size={22} /></span>
 				<span class="selected-value">
-					{model.name}{model.name.includes(model.size) ? '' : ' ' + model.size}
+					{model.name}
+					{model.size}
 				</span>
 				<Icon name="chevron" size={16} />
 				<select
@@ -311,7 +314,8 @@
 					onchange={(event) => choose(event.currentTarget.value)}
 				>
 					{#each models as entry (entry.id)}<option value={entry.id}>
-							{entry.name}{entry.name.includes(entry.size) ? '' : ' ' + entry.size}
+							{entry.name}
+							{entry.size}
 						</option>{/each}
 				</select>
 			</div>
@@ -331,7 +335,7 @@
 				</div>
 			</dl>
 			{#if model.family === 'AmphionLive' && hasDeviceVoice === false}<p class="voice-note">
-					Install a system voice for spoken replies.
+					The local neural voice downloads on demand (263 MB extra).
 				</p>{/if}
 			<div class="session-action">
 				<button class="primary" type="button" disabled={!ready} onclick={startStop}>
@@ -461,12 +465,14 @@
 			<button
 				type="button"
 				disabled={!ready || occupied}
+				value={entry.id}
 				class={{ chosen: model.id === entry.id }}
 				onclick={() => choose(entry.id)}
 			>
 				<div>
 					<strong>
-						{entry.name}{entry.name.includes(entry.size) ? '' : ' ' + entry.size}
+						{entry.name}
+						{entry.size}
 					</strong><small>{entry.detail}</small>
 				</div>
 				{#if model.id === entry.id}<Icon name="check" size={18} />{/if}

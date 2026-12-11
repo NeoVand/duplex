@@ -75,6 +75,8 @@ export class DuplexAudio {
 	private ended = false;
 	private muted = false;
 	private readonly playout = new PlayoutClock();
+	private clips = new Set<AudioBufferSourceNode>();
+	private clipEnd = 0;
 	private onDrain?: () => void;
 	private lastPlayback?: AudioBufferSourceNode;
 
@@ -154,6 +156,34 @@ export class DuplexAudio {
 		return health;
 	}
 
+	playClip(samples: Float32Array, rate: number, drained: () => void) {
+		if (this.ended || !samples.length) return;
+		const clip = this.context.createBuffer(1, samples.length, rate);
+		clip.getChannelData(0).set(samples);
+		const source = this.context.createBufferSource();
+		source.buffer = clip;
+		source.connect(this.gain);
+		const start = Math.max(this.context.currentTime, this.clipEnd);
+		this.clipEnd = start + clip.duration;
+		this.clips.add(source);
+		source.onended = () => {
+			source.disconnect();
+			this.clips.delete(source);
+			if (!this.clips.size) drained();
+		};
+		source.start(start);
+	}
+
+	cancelClips() {
+		for (const source of this.clips) {
+			source.onended = null;
+			source.stop();
+			source.disconnect();
+		}
+		this.clips.clear();
+		this.clipEnd = 0;
+	}
+
 	finishPlayback(onDrain: () => void) {
 		if (!this.lastPlayback) onDrain();
 		else this.onDrain = onDrain;
@@ -175,6 +205,7 @@ export class DuplexAudio {
 	close() {
 		if (this.ended) return;
 		this.ended = true;
+		this.cancelClips();
 		this.onDrain = undefined;
 		for (const track of this.stream?.getTracks() ?? []) {
 			track.onended = null;

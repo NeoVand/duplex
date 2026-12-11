@@ -1,13 +1,20 @@
 import { expect, test } from '@playwright/test';
+import { defaultModelId, models } from '../lib/voice/catalog';
 
+const haru = models.find((model) => model.family === 'Haru')!;
+const alternate = models.find(
+	(model) => model.family === 'AmphionLive' && model.id !== defaultModelId
+)!;
 const studioUrl = process.env.DUPLEX_TEST_URL ?? 'http://localhost:4173/';
 
 test('the library and session picker select the same checkpoint', async ({ page }) => {
 	await page.goto(studioUrl);
 	const picker = page.getByLabel('Voice model');
-	const allNames = await picker.locator('option').allTextContents();
-	expect(allNames).toHaveLength(5);
-	expect(allNames.filter((name) => name.includes('Amphion'))).toHaveLength(4);
+	await expect(picker).toHaveValue(defaultModelId);
+	const ids = await picker
+		.locator('option')
+		.evaluateAll((options) => options.map((node) => (node as HTMLOptionElement).value));
+	expect(ids).toEqual(models.map(({ id }) => id));
 	const trigger = page.getByRole('button', { name: 'Models', exact: true });
 	await expect(trigger).toBeEnabled();
 	await trigger.focus();
@@ -17,12 +24,12 @@ test('the library and session picker select the same checkpoint', async ({ page 
 	await page.keyboard.press('Escape');
 	await expect(trigger).toBeFocused();
 	await page.keyboard.press('Enter');
-	await library.getByRole('button', { name: /9B/i }).focus();
+	await library.locator('button[value="' + alternate.id + '"]').focus();
 	await page.keyboard.press('Enter');
 	await expect(library).not.toBeVisible();
-	await expect(picker.locator('option:checked')).toHaveText(/9B/i);
-	await picker.selectOption({ label: allNames.find((name) => name.includes('Haru'))! });
-	await expect(picker.locator('option:checked')).toHaveText(/Haru/);
+	await expect(picker).toHaveValue(alternate.id);
+	await picker.selectOption(haru.id);
+	await expect(picker).toHaveValue(haru.id);
 });
 
 test('the recorded Haru sample plays without model setup or microphone access', async ({
@@ -50,9 +57,7 @@ test('a missing GPU leaves the controls usable on a phone', async ({ page }) => 
 	);
 	await page.goto(studioUrl);
 	const picker = page.getByLabel('Voice model');
-	await picker.selectOption({
-		label: (await picker.locator('option').allTextContents()).find((name) => name.includes('Haru'))!
-	});
+	await picker.selectOption(haru.id);
 	await page.getByRole('button', { name: 'Start session' }).click();
 	await expect(page.getByRole('alert')).toContainText(/WebGPU|GPU/i);
 	await expect(picker).toBeEnabled();
@@ -69,11 +74,17 @@ test('speech output reflects the selected model and installed voices', async ({ 
 	await page.goto(studioUrl);
 	const picker = page.getByLabel('Voice model');
 	await expect(picker).toBeEnabled();
-	await expect(page.getByText('Transcript only', { exact: true })).toBeVisible();
-	await expect(page.getByText('Install a system voice for spoken replies.')).toBeVisible();
-	await picker.selectOption({
-		label: (await picker.locator('option').allTextContents()).find((name) => name.includes('Haru'))!
+	await expect(page.getByText('Supertonic (English)', { exact: true })).toBeVisible();
+	await expect(page.getByText(/263 MB extra/)).toBeVisible();
+	await page.evaluate(() => {
+		Object.assign(window.speechSynthesis, {
+			getVoices: () => [{ localService: true, lang: 'en-US' }]
+		});
+		window.speechSynthesis.dispatchEvent(new Event('voiceschanged'));
 	});
+	await expect(page.getByText('Device voice', { exact: true })).toBeVisible();
+	await expect(page.getByText(/263 MB extra/)).not.toBeVisible();
+	await picker.selectOption(haru.id);
 	await expect(page.getByText('Model audio', { exact: true })).toBeVisible();
-	await expect(page.getByText('Install a system voice for spoken replies.')).not.toBeVisible();
+	await expect(page.getByText(/263 MB extra/)).not.toBeVisible();
 });

@@ -4,12 +4,12 @@
 
 Choose a checkpoint, start a session and allow microphone access. Talk normally and interrupt while the model is speaking. The two-channel monitor shows microphone activity and model output. The transcript stays in the tab. Play the recorded Haru reply to try the interface before downloading weights.
 
-| Model                             | Dialogue runtime                                                                                  | Speech output                                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Haru 4B                           | Haru’s streaming ONNX model on WebGPU                                                             | Haru’s own neural audio decoder                           |
-| AmphionLive 0.6B, 1.7B, 4B and 9B | AmphionLive’s Nemotron encoder, audio projector, fusion network, Thinker and yield head on WebGPU | A locally installed device voice reads the generated text |
+| Model                             | Dialogue runtime                                                                                  | Speech output                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Haru 4B                           | Haru’s streaming ONNX model on WebGPU                                                             | Haru’s own neural audio decoder                                                     |
+| AmphionLive 0.6B, 1.7B, 4B and 9B | AmphionLive’s Nemotron encoder, audio projector, fusion network, Thinker and yield head on WebGPU | A device voice or the local Supertonic English synthesizer reads the generated text |
 
-Use an up-to-date browser with hardware acceleration, ample free storage and a microphone. A desktop or laptop is a good starting point. Haru also requires GPU support for 16-bit floats. AmphionLive uses the device’s speech synthesizer, so voice and timing vary across operating systems. Its transcript works on machines with no installed voice. The 9B checkpoint needs considerably more GPU memory than the smaller options.
+Use an up-to-date browser with hardware acceleration, ample free storage and a microphone. A desktop or laptop is a good starting point. Haru also requires GPU support for 16-bit floats. AmphionLive uses the device’s speech synthesizer, so voice and timing vary across operating systems. On devices with no installed voice, Duplex downloads a 263 MB English Supertonic model when the first spoken reply is ready. The 9B checkpoint needs considerably more GPU memory than the smaller options.
 
 Weights download from Hugging Face on first use. Duplex caches completed shards in browser storage and reuses the shared encoder across all four AmphionLive sizes. A cancelled download resumes from completed files. Clearing site data removes that cache. In private browsing the app may keep weights in memory for the current session. Microphone audio stays on the device.
 
