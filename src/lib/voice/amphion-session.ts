@@ -14,6 +14,8 @@ export class AmphionSession {
 	private ended = false;
 	private voice?: SpeechSynthesisVoice;
 	private speaking = false;
+	private turnComplete = false;
+	private speechBlocks = 0;
 	private speechEpoch = 0;
 	private speechWorker?: Worker;
 	private phrases: string[] = [];
@@ -51,6 +53,11 @@ export class AmphionSession {
 		try {
 			await this.audio?.listen(
 				(pcm) => {
+					const energy = rms(pcm);
+					// Device speech can outlast token generation. Let the user cut
+					// off buffered playback after the model has finished its turn.
+					this.speechBlocks = this.turnComplete && energy >= 0.02 ? this.speechBlocks + 1 : 0;
+					if (this.speechBlocks === 2) this.cancelSpeech();
 					// Bound latency on GPUs that fall behind. Prefer evicting old silence.
 					if (this.queue.length >= 20) {
 						const quiet = this.queue.findIndex((block) => rms(block) < 0.006);
@@ -58,7 +65,7 @@ export class AmphionSession {
 					}
 					this.queue.push(pcm);
 					this.update({
-						input: this.muted ? 0 : Math.min(1, rms(pcm) * 7),
+						input: this.muted ? 0 : Math.min(1, energy * 7),
 						status:
 							this.queue.length > 9
 								? 'GPU is catching up'
@@ -106,7 +113,11 @@ export class AmphionSession {
 			case 'interrupt':
 				this.cancelSpeech();
 				break;
+			case 'turn-end':
+				this.turnComplete = true;
+				break;
 			case 'text':
+				this.turnComplete = false;
 				this.update({ text: reply.text });
 				if (reply.spoken) this.speak(reply.spoken);
 				break;

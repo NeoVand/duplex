@@ -285,6 +285,7 @@ export class AmphionModel {
 		if (token === cfg.end || token === cfg.tool) {
 			this.publish(this.decoder.finish(), true);
 			this.open = false;
+			send({ kind: 'turn-end' });
 			this.previous = cfg.end;
 		} else {
 			if (this.open && token !== cfg.pad) this.publish(this.decoder.push(token));

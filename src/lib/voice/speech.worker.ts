@@ -34,7 +34,8 @@ self.onmessage = async ({ data }: { data: { text: string; epoch: number } }) => 
 		const response = await synth(data.text, { speaker_embeddings: style, num_inference_steps: 4 });
 		const clip: unknown = Array.isArray(response) ? response[0] : response;
 		if (!(clip instanceof RawAudio)) throw new Error('The synthesizer returned no audio.');
-		const pcm = new Float32Array(clip.audio);
+		const mono = Array.isArray(clip.audio) ? clip.audio[0] : clip.audio;
+		const pcm = new Float32Array(mono);
 		self.postMessage({ pcm, rate: clip.sampling_rate, epoch: data.epoch } satisfies SpeechResult, {
 			transfer: [pcm.buffer]
 		});
