@@ -1,5 +1,5 @@
 /** Downloads are public anonymous GETs. Every committed file belongs to one immutable export. */
-export const release = 'main';
+export const release = 'a7bda9853b84a1e97147f8910c28f9e7e37f332c';
 const hub = 'https://huggingface.co/mohsenvand/AmphionLive-1.0-WebGPU/resolve/';
 export interface GraphSpec {
 	name: string;

@@ -1,3 +1,4 @@
+import { pinnedExport } from './sources';
 import sizes from './model-files.json';
 import { decodePackedModel, packedModelBase, packedModelFiles } from './packed-model';
 
@@ -7,8 +8,6 @@ type MissingFile = { path: string; bytes: number; handle: FileSystemFileHandle }
 const downloadConcurrency = 3;
 
 // These exact external initializers share SHA-256 8ca7023a6d429c07807cce81639c6fe91691d77285e494b3585c8c63323de9e4.
-const pinnedExport =
-	'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/';
 const embeddingTable = 'onnx/embed.onnx_data';
 const outputTable = 'onnx/backbone.onnx_data_8';
 type CodecPack = {

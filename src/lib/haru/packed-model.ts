@@ -1,5 +1,7 @@
 import manifest from './packed-model.json';
 
+export { packedModelBase } from './sources';
+
 interface PackedFile {
 	file: string;
 	bytes: number;
@@ -8,9 +10,6 @@ interface PackedFile {
 	chunks: readonly string[];
 }
 
-// Pin the transport separately so existing caches of the original tensors still work.
-export const packedModelBase =
-	'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/62b6995ce4d24695129077d7f3177fd2f59237bf/';
 export const packedModelFiles: Readonly<Record<string, PackedFile>> = manifest.files;
 
 function undoPlanes(block: Uint8Array<ArrayBuffer>) {

@@ -26,18 +26,20 @@ pnpm dev
 pnpm check
 pnpm lint
 pnpm exec vitest run
+pnpm verify:models
 pnpm exec playwright install chromium
 pnpm exec playwright test
 DUPLEX_BASE=/duplex pnpm build
 ```
 
-To exercise live inference with a recorded microphone prompt, run the optional GPU smoke test on a WebGPU-capable machine. Use a mono WAV recording with speech followed by a pause.
+To check the deployed controls and samples, run Playwright against the public URL. To check live inference and speech playback, run the GPU smoke test on a WebGPU-capable machine with a mono WAV containing a spoken prompt followed by a pause.
 
 ```sh
+DUPLEX_TEST_URL=https://neovand.github.io/duplex/ pnpm exec playwright test
 pnpm verify:voice https://neovand.github.io/duplex/ amphion-1.7b prompt.wav
 ```
 
-GitHub Actions tests pushes and pull requests. Successful builds of `main` publish the static site to GitHub Pages. The model weights are served independently of Pages.
+GitHub Actions tests pushes and pull requests and verifies that the pinned model bundles are publicly available. Successful builds of `main` publish the static site to GitHub Pages. The model weights are served independently of Pages.
 
 ## Models
 

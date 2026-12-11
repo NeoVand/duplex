@@ -24,6 +24,7 @@ jobs:
       - run: pnpm check
       - run: pnpm lint
       - run: pnpm exec vitest run
+      - run: pnpm verify:models
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test
       - run: pnpm build

@@ -10,6 +10,7 @@
 		"prettier.config.js",
 		"eslint.config.js",
 		"playwright.config.ts",
-		"scripts/verify-voice.ts"
+		"scripts/verify-voice.ts",
+		"scripts/verify-models.ts"
 	]
 }

@@ -19,7 +19,8 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright install && playwright test",
-		"verify:voice": "node scripts/verify-voice.ts"
+		"verify:voice": "node scripts/verify-voice.ts",
+		"verify:models": "node scripts/verify-models.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

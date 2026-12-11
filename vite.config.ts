@@ -1,3 +1,4 @@
+import { pinnedExport } from './src/lib/haru/sources.ts';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
@@ -6,9 +7,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
 	define: {
-		'import.meta.env.VITE_HARU_MODEL_BASE_URL': JSON.stringify(
-			'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/'
-		)
+		'import.meta.env.VITE_HARU_MODEL_BASE_URL': JSON.stringify(pinnedExport)
 	},
 	plugins: [
 		tailwindcss(),
