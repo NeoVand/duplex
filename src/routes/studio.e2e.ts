@@ -71,10 +71,12 @@ test('switching checkpoints stops playback and loads the matching recording', as
 		await card.getByRole('button', { name: /^Play / }).click();
 		await expect(transcript).toContainText(model.name + ' ' + model.size + ' recording');
 		await expect(transcript.locator('.transcript-content p')).toHaveText(/\S/);
+		await expect
+			.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime))
+			.toBeGreaterThan(0);
 		const seconds = Math.round(
 			await audio.evaluate((element: HTMLAudioElement) => element.duration)
 		);
-		expect(seconds).toBeGreaterThan(0);
 		const duration = [Math.floor(seconds / 60), seconds % 60]
 			.map((n) => String(n).padStart(2, '0'))
 			.join(':');

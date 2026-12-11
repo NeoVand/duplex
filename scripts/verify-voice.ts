@@ -28,6 +28,7 @@ try {
 	await page.getByRole('button', { name: 'Start session', exact: true }).click();
 	const error = page.getByRole('alert');
 	const reply = page.locator('.transcript-content p').first();
+	const deadline = 20 * 60 * 1000;
 	const timer = setInterval(() => {
 		void page
 			.locator('.session-note')
@@ -40,13 +41,19 @@ try {
 	}, 30_000);
 	timer.unref();
 	await Promise.race([
-		page.waitForFunction(
-			() =>
-				(document.querySelector('.transcript-content p')?.textContent?.trim().length ?? 0) >= 15,
-			undefined,
-			{ timeout: 20 * 60 * 1000 }
-		),
-		error.waitFor({ state: 'visible', timeout: 20 * 60 * 1000 }).then(async () => {
+		Promise.all([
+			page.waitForFunction(
+				() =>
+					(document.querySelector('.transcript-content p')?.textContent?.trim().length ?? 0) >= 15,
+				undefined,
+				{ timeout: deadline }
+			),
+			page.locator('.voice-activity.speaking, .out-meter .hot').first().waitFor({
+				state: 'attached',
+				timeout: deadline
+			})
+		]),
+		error.waitFor({ state: 'visible', timeout: deadline }).then(async () => {
 			throw new Error(await error.innerText());
 		})
 	]);
