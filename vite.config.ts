@@ -5,6 +5,11 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
+	define: {
+		'import.meta.env.VITE_HARU_MODEL_BASE_URL': JSON.stringify(
+			'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/'
+		)
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({
@@ -13,6 +18,7 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
+			paths: { base: (process.env.DUPLEX_BASE || '') as '' | `/${string}`, relative: false },
 			adapter: adapter()
 		})
 	],

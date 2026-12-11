@@ -61,7 +61,8 @@ function cacheName(k: string) {
 }
 
 function emptyBackbone() {
-	const zeroCache = (dims: number[]) => float(new Float32Array(dims.reduce((n, d) => n * d, 1)), dims);
+	const zeroCache = (dims: number[]) =>
+		float(new Float32Array(dims.reduce((n, d) => n * d, 1)), dims);
 	const feeds: Feeds = {};
 	for (let i = 0; i < 32; i++) {
 		if (i % 4 === 3) {
@@ -144,7 +145,12 @@ class Conversation {
 		return mean.map((x) => x + noiseScale * this.sampler.normal());
 	}
 
-	private async forward(ids: number[], model: Float32Array[], user: Float32Array[], advance = true) {
+	private async forward(
+		ids: number[],
+		model: Float32Array[],
+		user: Float32Array[],
+		advance = true
+	) {
 		const n = ids.length;
 		const stream = (latents: Float32Array[]) => {
 			const data = new Float32Array(n * DIM);
@@ -234,7 +240,11 @@ class Conversation {
 		for (let i = 0; i < ids.length; i += 64) {
 			report('Preparing conversation', i / ids.length);
 			output?.hidden.dispose();
-			output = await this.forward(ids.slice(i, i + 64), model.slice(i, i + 64), user.slice(i, i + 64));
+			output = await this.forward(
+				ids.slice(i, i + 64),
+				model.slice(i, i + 64),
+				user.slice(i, i + 64)
+			);
 		}
 		if (!output) throw new Error('The conversation prompt is empty.');
 		const frame = await this.emit(output);
@@ -256,7 +266,9 @@ class Conversation {
 	async step(pcm: Float32Array) {
 		const started = performance.now();
 		const user = await this.encode(pcm, (this.sampler.normal() * this.audio.latentStd) / 0.8);
-		const frame = await this.emit(await this.forward([this.previousToken], [this.previousAudio], [user]));
+		const frame = await this.emit(
+			await this.forward([this.previousToken], [this.previousAudio], [user])
+		);
 		frame.trace.inputLatent = Array.from(user);
 		frame.trace.inputRms = rms(pcm);
 		frame.trace.stepMs = performance.now() - started;
@@ -276,9 +288,10 @@ class Conversation {
 			guidance: float(Float32Array.of(this.settings.guidanceScale), [1])
 		})) as Feeds;
 		// Only the final hidden vector is observed. Attention and recurrent caches stay on the GPU.
-		const hidden = this.emitted % 3 === 0
-			? hiddenGroups((await output.hidden.ort_tensor.getData()) as Float32Array)
-			: null;
+		const hidden =
+			this.emitted % 3 === 0
+				? hiddenGroups((await output.hidden.ort_tensor.getData()) as Float32Array)
+				: null;
 		output.hidden.dispose();
 		this.previousAudio = head.latent.data as Float32Array<ArrayBuffer>;
 		this.previousToken = id;
@@ -300,13 +313,28 @@ class Conversation {
 		for (let i = 0; i < audio.length; i++) audio[i] = Math.max(-1, Math.min(1, audio[i]));
 		if (!audio.every(Number.isFinite))
 			throw new Error('The GPU returned invalid audio. Reconnect to restart the model.');
-		const token = id === PAD ? 'PAD' : id === EOP ? 'EOP' : id === EOS ? 'EOS'
-			: this.tokenizer.decode([id], { skip_special_tokens: false });
+		const token =
+			id === PAD
+				? 'PAD'
+				: id === EOP
+					? 'EOP'
+					: id === EOS
+						? 'EOS'
+						: this.tokenizer.decode([id], { skip_special_tokens: false });
 		return {
-			audio, text, done: this.emitted >= this.settings.maxFrames,
+			audio,
+			text,
+			done: this.emitted >= this.settings.maxFrames,
 			trace: {
-				frame: this.emitted, inputLatent: null, outputLatent: Array.from(this.previousAudio),
-				hidden, inputRms: null, outputRms: rms(audio), stepMs: null, tokenId: id, token
+				frame: this.emitted,
+				inputLatent: null,
+				outputLatent: Array.from(this.previousAudio),
+				hidden,
+				inputRms: null,
+				outputRms: rms(audio),
+				stepMs: null,
+				tokenId: id,
+				token
 			}
 		};
 	}
@@ -316,7 +344,9 @@ async function load(root: string, compactCodec: boolean) {
 	report('Checking WebGPU');
 	const gpu = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
 	if (!gpu)
-		throw new Error('A WebGPU adapter is unavailable. Enable hardware acceleration and reopen Haru.');
+		throw new Error(
+			'A WebGPU adapter is unavailable. Enable hardware acceleration and reopen Haru.'
+		);
 	if (!gpu.features.has('shader-f16'))
 		throw new Error('This GPU lacks the 16-bit floating-point support Haru requires.');
 	env.allowLocalModels = true;
@@ -325,7 +355,8 @@ async function load(root: string, compactCodec: boolean) {
 	env.useWasmCache = false;
 	env.localModelPath = root;
 	const source = import.meta.env.VITE_HARU_MODEL_BASE_URL as string | undefined;
-	if (source) env.fetch = await hostedModelFetch(root + MODEL + '/', source, report, undefined, compactCodec);
+	if (source)
+		env.fetch = await hostedModelFetch(root + MODEL + '/', source, report, undefined, compactCodec);
 	const wasm = env.backends.onnx.wasm;
 	if (wasm) {
 		wasm.numThreads = 1;
@@ -341,9 +372,11 @@ async function load(root: string, compactCodec: boolean) {
 	const encoderPath = new URL(dir + 'encoder.onnx', self.location.origin).pathname;
 	let encoderMatches = Promise.resolve(false);
 	env.fetch = async (url, options) => {
-		const response = await modelFetch(url, options) as Response;
+		const response = (await modelFetch(url, options)) as Response;
 		if (response.ok && new URL(url, self.location.origin).pathname === encoderPath) {
-			encoderMatches = (async () => knownEncoder(await response.clone().arrayBuffer()))().catch(() => false);
+			encoderMatches = (async () => knownEncoder(await response.clone().arrayBuffer()))().catch(
+				() => false
+			);
 		}
 		return response;
 	};
@@ -413,13 +446,21 @@ self.onmessage = async ({ data }: MessageEvent<EngineRequest>) => {
 			if (conversation) throw new Error('This conversation has already started.');
 			loaded ??= await load(data.modelRoot, data.settings.compactCodec);
 			const { models, tokenizer, audio, supportsSilence } = loaded;
-			conversation = new Conversation(models, tokenizer, audio, data.settings, supportsSilence ? new EncoderSilence() : null);
+			conversation = new Conversation(
+				models,
+				tokenizer,
+				audio,
+				data.settings,
+				supportsSilence ? new EncoderSilence() : null
+			);
 			frame = await conversation.start(data.reference);
 		} else {
 			if (!conversation) throw new Error('Start the conversation before sending audio.');
 			frame = await conversation.step(data.pcm);
 		}
-		self.postMessage({ kind: 'frame', frame } satisfies EngineReply, { transfer: [frame.audio.buffer] });
+		self.postMessage({ kind: 'frame', frame } satisfies EngineReply, {
+			transfer: [frame.audio.buffer]
+		});
 	} catch (err) {
 		self.postMessage({
 			kind: 'error',

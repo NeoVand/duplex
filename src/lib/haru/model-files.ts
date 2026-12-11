@@ -7,19 +7,30 @@ type MissingFile = { path: string; bytes: number; handle: FileSystemFileHandle }
 const downloadConcurrency = 3;
 
 // These exact external initializers share SHA-256 8ca7023a6d429c07807cce81639c6fe91691d77285e494b3585c8c63323de9e4.
-const pinnedExport = 'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/';
+const pinnedExport =
+	'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/';
 const embeddingTable = 'onnx/embed.onnx_data';
 const outputTable = 'onnx/backbone.onnx_data_8';
-type CodecPack = { file: string; bytes: number; decodedBytes: number; blocks: number; sha256: string };
+type CodecPack = {
+	file: string;
+	bytes: number;
+	decodedBytes: number;
+	blocks: number;
+	sha256: string;
+};
 const codecPacks: Readonly<Record<string, CodecPack>> = {
 	'onnx/encoder.onnx_data': {
 		file: 'transport/experimental-codec-q4-v1/encoder.onnx_data.hcq4',
-		bytes: 199237492, decodedBytes: sizes['onnx/encoder.onnx_data'], blocks: 374,
+		bytes: 199237492,
+		decodedBytes: sizes['onnx/encoder.onnx_data'],
+		blocks: 374,
 		sha256: '8e23c6ce1a79d4f411b94afa7feefd7cadebba9262405a0224a4ea238658eb43'
 	},
 	'onnx/decoder.onnx_data': {
 		file: 'transport/experimental-codec-q4-v1/decoder.onnx_data.hcq4',
-		bytes: 199237532, decodedBytes: sizes['onnx/decoder.onnx_data'], blocks: 375,
+		bytes: 199237532,
+		decodedBytes: sizes['onnx/decoder.onnx_data'],
+		blocks: 375,
 		sha256: '8c2c0720c84da4fb9e86a8a5493a0f008f98f254924b25a4c6a6b6ba1b1ff1c3'
 	}
 };
@@ -86,7 +97,9 @@ export async function hostedModelFetch(
 	const canDecode = remote.href === pinnedExport && typeof DecompressionStream === 'function';
 	const codecFile = (path: string) => {
 		const codec = codecPacks[path];
-		return compactCodec && remote.href === pinnedExport && codec?.decodedBytes === manifest[path] ? codec : undefined;
+		return compactCodec && remote.href === pinnedExport && codec?.decodedBytes === manifest[path]
+			? codec
+			: undefined;
 	};
 	const packedFile = (path: string) => {
 		const packed = packedModelFiles[path];
@@ -103,11 +116,18 @@ export async function hostedModelFetch(
 				throw new Error(`The compact audio codec returned HTTP ${response.status}.`);
 			}
 			return new Response(decodeCodecPack(response.body, codec.decodedBytes, codec), {
-				headers: { 'content-length': String(codec.decodedBytes), 'content-type': 'application/octet-stream' }
+				headers: {
+					'content-length': String(codec.decodedBytes),
+					'content-type': 'application/octet-stream'
+				}
 			});
 		}
 		const packed = packedFile(path);
-		if (packed && (!init.method || init.method.toUpperCase() === 'GET') && !new Headers(init.headers).has('range')) {
+		if (
+			packed &&
+			(!init.method || init.method.toUpperCase() === 'GET') &&
+			!new Headers(init.headers).has('range')
+		) {
 			let response: Response | undefined;
 			try {
 				response = await fetch(new URL(packed.file, packedModelBase), init);
@@ -115,7 +135,9 @@ export async function hostedModelFetch(
 					return new Response(decodePackedModel(path, response.body), {
 						headers: {
 							'content-length': String(packed.decodedBytes),
-							'content-type': path.endsWith('.json') ? 'application/json' : 'application/octet-stream'
+							'content-type': path.endsWith('.json')
+								? 'application/json'
+								: 'application/octet-stream'
 						}
 					});
 				}
@@ -127,9 +149,13 @@ export async function hostedModelFetch(
 		}
 		return fetch(url, init);
 	};
-	const shareTable = remote.href === pinnedExport && manifest[embeddingTable] === 635699200
-		&& manifest[outputTable] === manifest[embeddingTable];
-	const entries = Object.entries(manifest).filter(([path]) => !(shareTable && path === embeddingTable));
+	const shareTable =
+		remote.href === pinnedExport &&
+		manifest[embeddingTable] === 635699200 &&
+		manifest[outputTable] === manifest[embeddingTable];
+	const entries = Object.entries(manifest).filter(
+		([path]) => !(shareTable && path === embeddingTable)
+	);
 	const total = entries.reduce((sum, [, size]) => sum + size, 0);
 	const files = new Map<string, File>();
 	let canPersist = true;
@@ -158,7 +184,8 @@ export async function hostedModelFetch(
 			return;
 		}
 		// Start the longest transfers first so a single large shard cannot dominate the tail.
-		const transferBytes = ({ path, bytes }: MissingFile) => (codecFile(path) ?? packedFile(path))?.bytes ?? bytes;
+		const transferBytes = ({ path, bytes }: MissingFile) =>
+			(codecFile(path) ?? packedFile(path))?.bytes ?? bytes;
 		missing.sort((a, b) => transferBytes(b) - transferBytes(a));
 		const controller = new AbortController();
 		let next = 0;
@@ -170,26 +197,38 @@ export async function hostedModelFetch(
 				const { path, bytes, handle } = missing[next++];
 				let receivedBefore = 0;
 				try {
-					await saveModelFile(new URL(path, remote), bytes, handle, (received) => {
-						receivedTotal += received - receivedBefore;
-						receivedBefore = received;
-						const now = performance.now();
-						if (now - lastUpdate >= 150) {
-							lastUpdate = now;
-							report('Downloading Haru', receivedTotal / total);
-						}
-					}, controller.signal, fetchFile);
+					await saveModelFile(
+						new URL(path, remote),
+						bytes,
+						handle,
+						(received) => {
+							receivedTotal += received - receivedBefore;
+							receivedBefore = received;
+							const now = performance.now();
+							if (now - lastUpdate >= 150) {
+								lastUpdate = now;
+								report('Downloading Haru', receivedTotal / total);
+							}
+						},
+						controller.signal,
+						fetchFile
+					);
 					files.set(path, await handle.getFile());
 				} catch (cause) {
 					if (controller.signal.aborted) return;
 					const detail = cause instanceof Error ? cause.message : 'The connection was interrupted.';
-					controller.abort(cause instanceof DOMException && cause.name === 'QuotaExceededError'
-						? cause : new Error(`Could not download ${path}. ${detail} Start again to resume.`, { cause }));
+					controller.abort(
+						cause instanceof DOMException && cause.name === 'QuotaExceededError'
+							? cause
+							: new Error(`Could not download ${path}. ${detail} Start again to resume.`, { cause })
+					);
 				}
 			}
 		}
 		// Every pipe must finish or abort before releasing the cross-tab cache lock.
-		await Promise.all(Array.from({ length: Math.min(downloadConcurrency, missing.length) }, fillCache));
+		await Promise.all(
+			Array.from({ length: Math.min(downloadConcurrency, missing.length) }, fillCache)
+		);
 		controller.signal.throwIfAborted();
 		report('Download complete', 1);
 	};
@@ -225,11 +264,20 @@ export async function hostedModelFetch(
 		if (codec) {
 			const method = init?.method?.toUpperCase() ?? 'GET';
 			if (method === 'HEAD') {
-				return new Response(null, { headers: { 'content-length': String(codec.decodedBytes), 'content-type': 'application/octet-stream' } });
+				return new Response(null, {
+					headers: {
+						'content-length': String(codec.decodedBytes),
+						'content-type': 'application/octet-stream'
+					}
+				});
 			}
-			if (method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+			if (method !== 'GET')
+				return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
 			if (new Headers(init?.headers).has('range')) {
-				return new Response(null, { status: 416, headers: { 'content-range': `bytes */${codec.decodedBytes}` } });
+				return new Response(null, {
+					status: 416,
+					headers: { 'content-range': `bytes */${codec.decodedBytes}` }
+				});
 			}
 		}
 		const file = files.get(canonical);

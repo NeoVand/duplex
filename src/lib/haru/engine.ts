@@ -73,7 +73,10 @@ export class HaruEngine {
 
 	step(pcm: Float32Array, transfer = false) {
 		if (pcm.length !== 3200) throw new Error('Haru expects microphone frames of 3,200 samples.');
-		return this.request({ kind: 'step', pcm }, transfer && pcm.buffer instanceof ArrayBuffer ? [pcm.buffer] : []);
+		return this.request(
+			{ kind: 'step', pcm },
+			transfer && pcm.buffer instanceof ArrayBuffer ? [pcm.buffer] : []
+		);
 	}
 
 	private request(data: EngineRequest, transfer: Transferable[] = []): Promise<HaruFrame> {

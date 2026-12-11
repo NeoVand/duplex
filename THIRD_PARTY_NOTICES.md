@@ -12,4 +12,6 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 DM Sans is distributed under the SIL Open Font License. [Font license](static/fonts/OFL.txt)
 
-The example reply and activation trace were generated locally by the Haru browser model using a synthesized prompt and reference voice. The published sample contains Haru’s output. The ternary experiment used the same inputs and seed.
+The example reply were generated locally by the Haru browser model using a synthesized prompt and reference voice. The published sample contains Haru’s output.
+
+The AmphionLive browser export adapts the Thinker, audio projector, fusion, yield head and streaming encoder from the AmphionTeam release. It changes weight formats and graph execution for browser WebGPU. Model files retain the associated license and notice files. The original checkpoints incorporate Qwen, MiMo and NVIDIA Nemotron components. [AmphionLive source and Apache 2.0 license](https://github.com/AmphionTeam/AmphionLive/tree/ccd990a03658303f7becec8d32bcdc4c94b2be1a) · [Browser model licenses](https://huggingface.co/mohsenvand/AmphionLive-1.0-WebGPU/tree/main)

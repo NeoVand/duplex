@@ -90,7 +90,8 @@ export class Sampler {
 		for (let j = end - 1; j >= Math.max(0, end - s.dryLookback); j--) {
 			if (h[j] !== h[end]) continue;
 			let length = 1;
-			while (length < s.dryMaxMatchLength && j >= length && h[j - length] === h[end - length]) length++;
+			while (length < s.dryMaxMatchLength && j >= length && h[j - length] === h[end - length])
+				length++;
 			if (length >= s.dryAllowedLength)
 				longest.set(h[j + 1], Math.max(length, longest.get(h[j + 1]) ?? 0));
 		}

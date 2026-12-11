@@ -24,3 +24,9 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 # Playwright
 test-results
+
+# Local assistant and conversion environments
+.claude/
+.gemini/
+__pycache__/
+.venv/

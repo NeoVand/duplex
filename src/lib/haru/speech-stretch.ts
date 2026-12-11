@@ -10,7 +10,7 @@ function similarity(pcm: Float32Array, anchor: number, lag: number, width: numbe
 		energy += a * a + b * b;
 	}
 	// Normalized correlation with an additional penalty for mismatched loudness.
-	return energy ? 2 * dot / energy : 1;
+	return energy ? (2 * dot) / energy : 1;
 }
 
 /** A plosive between two matching windows would otherwise be heard twice. */
@@ -28,9 +28,13 @@ function hasTransient(energy: Float64Array, start: number, end: number, joinPowe
  * into earlier, phase-matched audio repeats only the chosen number of samples.
  * Neither edge moves relative to its neighbouring blocks.
  */
-export function extendSpeechBlock(samples: Float32Array, requestedExtraSamples: number): Float32Array {
+export function extendSpeechBlock(
+	samples: Float32Array,
+	requestedExtraSamples: number
+): Float32Array {
 	const length = samples.length;
-	if (length < 256 || !Number.isFinite(requestedExtraSamples) || requestedExtraSamples < 0.5) return samples;
+	if (length < 256 || !Number.isFinite(requestedExtraSamples) || requestedExtraSamples < 0.5)
+		return samples;
 
 	// For Haru's 3,200-sample frames this permits 128–576 samples (5.3–24 ms).
 	const shortest = Math.min(128, Math.ceil(length * 0.04));
@@ -40,7 +44,7 @@ export function extendSpeechBlock(samples: Float32Array, requestedExtraSamples: 
 	const margin = Math.floor(length * 0.12);
 	const first = Math.max(longest + margin, Math.floor(length * 0.29));
 	const last = Math.min(length - width - margin, Math.ceil(length * 0.79));
-	const anchorStep = Math.max(8, Math.round(length * 60 / 3200));
+	const anchorStep = Math.max(8, Math.round((length * 60) / 3200));
 	const minLag = Math.max(shortest, target - 240);
 	const maxLag = Math.min(longest, target + 240);
 
@@ -55,7 +59,7 @@ export function extendSpeechBlock(samples: Float32Array, requestedExtraSamples: 
 	let bestAnchor = 0;
 	let bestLag = 0;
 	function consider(anchor: number, lag: number) {
-		const distanceCost = 0.18 * Math.abs(lag - target) / longest;
+		const distanceCost = (0.18 * Math.abs(lag - target)) / longest;
 		if (1 - distanceCost <= bestScore) return;
 
 		const powerA = (energy[anchor + width] - energy[anchor]) / width;
@@ -65,7 +69,7 @@ export function extendSpeechBlock(samples: Float32Array, requestedExtraSamples: 
 		if (joinPower > quietPower) {
 			if (similarity(samples, anchor, lag, width, 4) < 0.86) return;
 			match = similarity(samples, anchor, lag, width, 1);
-			if (match < 0.90) return;
+			if (match < 0.9) return;
 		}
 		const score = match - distanceCost;
 		if (score <= bestScore || hasTransient(energy, anchor - lag, anchor + width, joinPower)) return;
@@ -92,7 +96,8 @@ export function extendSpeechBlock(samples: Float32Array, requestedExtraSamples: 
 		const t = i / (width - 1);
 		// Smoothstep has zero slope at each join.
 		const mix = t * t * (3 - 2 * t);
-		output[bestAnchor + i] = samples[bestAnchor + i] * (1 - mix) + samples[bestAnchor - bestLag + i] * mix;
+		output[bestAnchor + i] =
+			samples[bestAnchor + i] * (1 - mix) + samples[bestAnchor - bestLag + i] * mix;
 	}
 	output.set(samples.subarray(bestAnchor + width - bestLag), bestAnchor + width);
 	return output;

@@ -19,8 +19,13 @@ describe('sampling Haru’s full vocabulary', () => {
 		});
 		if (tied) scores[7] = -0;
 		const sampler = new Sampler({
-			...defaultSettings(), topK, seed: 123, topP: 0.93, temperature: 0.9,
-			dryEnabled: false, eopBias: 0
+			...defaultSettings(),
+			topK,
+			seed: 123,
+			topP: 0.93,
+			temperature: 0.9,
+			dryEnabled: false,
+			eopBias: 0
 		});
 		const stream = Float32Array.of(4, 2);
 		const tokens = expected.map((_, index) => sampler.token(scores.slice(), stream, index === 0));

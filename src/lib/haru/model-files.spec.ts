@@ -16,10 +16,15 @@ vi.mock('./model-files.json', () => ({
 vi.mock('./packed-model.json', () => ({
 	default: {
 		blockBytes: 1024,
-		files: { weights: {
-			file: 'transport/weights.gz', bytes: 27, decodedBytes: 256, layout: 'plain',
-			chunks: ['VpsuBbP4gYY4Ni80Uz5su2L1lMg9M/QwZu0QVlm78Bc=']
-		} }
+		files: {
+			weights: {
+				file: 'transport/weights.gz',
+				bytes: 27,
+				decodedBytes: 256,
+				layout: 'plain',
+				chunks: ['VpsuBbP4gYY4Ni80Uz5su2L1lMg9M/QwZu0QVlm78Bc=']
+			}
+		}
 	}
 }));
 
@@ -31,7 +36,8 @@ afterEach(() => {
 
 const local = 'https://studio.test/models/haru-4b/';
 const source = 'https://example.test/pinned/';
-const pinnedSource = 'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/';
+const pinnedSource =
+	'https://huggingface.co/mohsenvand/Haru-4B-ONNX/resolve/bcd91dc1834d42f16ae454723e84baf6004c8deb/';
 
 function memoryCache(beforeCommit?: (path: string) => void) {
 	const files = new Map<string, File>();
@@ -42,13 +48,17 @@ function memoryCache(beforeCommit?: (path: string) => void) {
 				getFile: () => Promise.resolve(files.get(path) ?? new File([], name)),
 				createWritable: () => {
 					const parts: Uint8Array<ArrayBuffer>[] = [];
-					return Promise.resolve(new WritableStream<Uint8Array>({
-						write(chunk) { parts.push(chunk.slice()); },
-						close() {
-							beforeCommit?.(path);
-							files.set(path, new File(parts, name));
-						}
-					}));
+					return Promise.resolve(
+						new WritableStream<Uint8Array>({
+							write(chunk) {
+								parts.push(chunk.slice());
+							},
+							close() {
+								beforeCommit?.(path);
+								files.set(path, new File(parts, name));
+							}
+						})
+					);
 				}
 			});
 		}
@@ -103,37 +113,54 @@ describe('caching a model download', () => {
 		vi.stubGlobal('self', { location: new URL(local) });
 		vi.stubGlobal('navigator', { storage: { getDirectory: () => Promise.resolve(root) } });
 		const paths = ['onnx/embed.onnx_data', 'onnx/backbone.onnx_data_8'];
-		const fetchModel = await hostedModelFetch(local, pinnedSource, () => {}, Object.fromEntries(paths.map((path) => [path, shared.size])));
-		for (const path of paths) expect(await (await fetchModel(local + path)).text()).toBe('vocabulary');
-		expect(getFileHandle).toHaveBeenCalledExactlyOnceWith(encodeURIComponent(paths[1]), { create: true });
+		const fetchModel = await hostedModelFetch(
+			local,
+			pinnedSource,
+			() => {},
+			Object.fromEntries(paths.map((path) => [path, shared.size]))
+		);
+		for (const path of paths)
+			expect(await (await fetchModel(local + path)).text()).toBe('vocabulary');
+		expect(getFileHandle).toHaveBeenCalledExactlyOnceWith(encodeURIComponent(paths[1]), {
+			create: true
+		});
 	});
 
 	it('streams at most three shards, reports aggregate progress, and starts with the longest transfers', async () => {
 		memoryCache();
 		const manifest: Record<string, number> = { small: 1, a: 6, b: 5, c: 4, d: 3 };
-		let inFlight = 0, peak = 0, tick = 0;
+		let inFlight = 0,
+			peak = 0,
+			tick = 0;
 		const started: string[] = [];
-		vi.spyOn(performance, 'now').mockImplementation(() => tick += 200);
+		vi.spyOn(performance, 'now').mockImplementation(() => (tick += 200));
 		vi.stubGlobal('fetch', (url: URL) => {
 			const path = url.pathname.split('/').pop()!;
 			started.push(path);
 			peak = Math.max(peak, ++inFlight);
-			return new Response(new ReadableStream({
-				start(controller) {
-					const length = manifest[path];
-					controller.enqueue(new Uint8Array(1));
-					setTimeout(() => {
-						if (length > 1) controller.enqueue(new Uint8Array(length - 1));
-						controller.close();
-						inFlight--;
-					}, 5);
-				}
-			}));
+			return new Response(
+				new ReadableStream({
+					start(controller) {
+						const length = manifest[path];
+						controller.enqueue(new Uint8Array(1));
+						setTimeout(() => {
+							if (length > 1) controller.enqueue(new Uint8Array(length - 1));
+							controller.close();
+							inFlight--;
+						}, 5);
+					}
+				})
+			);
 		});
 		const progress: number[] = [];
-		const fetchModel = await hostedModelFetch(local, source, (_, fraction) => {
-			if (fraction !== null) progress.push(fraction);
-		}, manifest);
+		const fetchModel = await hostedModelFetch(
+			local,
+			source,
+			(_, fraction) => {
+				if (fraction !== null) progress.push(fraction);
+			},
+			manifest
+		);
 		expect(started).toEqual(['a', 'b', 'c', 'd', 'small']);
 		expect(peak).toBe(3);
 		expect(progress).toEqual([...progress].sort((a, b) => a - b));
@@ -154,12 +181,25 @@ describe('caching a model download', () => {
 			const name = url.pathname.split('/').pop()!;
 			requests.push(name);
 			if (retry || name === 'done') return new Response(new Uint8Array(manifest[name]));
-			if (name === 'fail') return new Response(new ReadableStream({ start(controller) {
-				setTimeout(() => controller.error(new Error('connection lost')), 10);
-			} }));
-			return new Response(new ReadableStream({ cancel() { cancelled(name); } }));
+			if (name === 'fail')
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							setTimeout(() => controller.error(new Error('connection lost')), 10);
+						}
+					})
+				);
+			return new Response(
+				new ReadableStream({
+					cancel() {
+						cancelled(name);
+					}
+				})
+			);
 		});
-		await expect(hostedModelFetch(local, source, vi.fn(), manifest)).rejects.toThrow('Could not download fail');
+		await expect(hostedModelFetch(local, source, vi.fn(), manifest)).rejects.toThrow(
+			'Could not download fail'
+		);
 		expect(cancelled).toHaveBeenCalledWith('slow');
 		expect([...files.keys()]).toEqual(['done']);
 		requests.length = 0;
@@ -205,7 +245,9 @@ describe('hosted lossless transport', () => {
 	it('rejects a damaged pack before committing it', async () => {
 		const files = memoryCache();
 		vi.stubGlobal('fetch', () => Promise.resolve(new Response(gzipSync('x'.repeat(raw.length)))));
-		await expect(hostedModelFetch(local, pinnedSource, vi.fn(), manifest)).rejects.toThrow('SHA-256');
+		await expect(hostedModelFetch(local, pinnedSource, vi.fn(), manifest)).rejects.toThrow(
+			'SHA-256'
+		);
 		expect(files.has('weights')).toBe(false);
 	});
 
@@ -227,7 +269,8 @@ describe('hosted lossless transport', () => {
 
 	it('falls back to the original shard when the transport is unavailable', async () => {
 		memoryCache();
-		const request = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>()
+		const request = vi
+			.fn<(url: URL, init: RequestInit) => Promise<Response>>()
 			.mockResolvedValueOnce(new Response(null, { status: 503 }))
 			.mockResolvedValueOnce(new Response(raw));
 		vi.stubGlobal('fetch', request);
@@ -241,7 +284,10 @@ describe('hosted lossless transport', () => {
 		vi.stubGlobal('navigator', {});
 		const request = vi.fn(() => Promise.resolve(new Response(raw)));
 		vi.stubGlobal('fetch', request);
-		for (const [base, bytes] of [[source, raw.length], [pinnedSource, 1]] as const) {
+		for (const [base, bytes] of [
+			[source, raw.length],
+			[pinnedSource, 1]
+		] as const) {
 			const read = await hostedModelFetch(local, base, vi.fn(), { weights: bytes });
 			await read(local + 'weights');
 			expect(request).toHaveBeenLastCalledWith(new URL('weights', base), expect.anything());
@@ -255,7 +301,8 @@ describe('hosted lossless transport', () => {
 });
 
 describe('switching between original and compact audio codecs', () => {
-	const encoder = 'onnx/encoder.onnx_data', decoder = 'onnx/decoder.onnx_data';
+	const encoder = 'onnx/encoder.onnx_data',
+		decoder = 'onnx/decoder.onnx_data';
 	const manifest = { [encoder]: 16, [decoder]: 16, shared: 3 };
 	const directory = 'transport/experimental-codec-q4-v1/';
 	const compact = (path: string) => new URL(directory + path.slice(5) + '.hcq4', packedModelBase);
@@ -269,20 +316,47 @@ describe('switching between original and compact audio codecs', () => {
 		const payload = Buffer.concat([Buffer.from('HQ41'), header, raw]);
 		const index = { blocks: 1, sha256: createHash('sha256').update(header).digest('hex') };
 		const decode = codec.decodeCodecPack;
-		const spy = vi.spyOn(codec, 'decodeCodecPack').mockImplementation((input, length) => decode(input, length, index));
-		const request = vi.fn((url: URL) => Promise.resolve(new Response(
-			url.href.endsWith('.hcq4') ? payload : url.href.endsWith('/shared') ? 'abc' : 'original weights'
-		)));
+		const spy = vi
+			.spyOn(codec, 'decodeCodecPack')
+			.mockImplementation((input, length) => decode(input, length, index));
+		const request = vi.fn((url: URL) =>
+			Promise.resolve(
+				new Response(
+					url.href.endsWith('.hcq4')
+						? payload
+						: url.href.endsWith('/shared')
+							? 'abc'
+							: 'original weights'
+				)
+			)
+		);
 		vi.stubGlobal('fetch', request);
-		const load = (compact = false) => hostedModelFetch(local, pinnedSource, vi.fn(), manifest, compact);
+		const load = (compact = false) =>
+			hostedModelFetch(local, pinnedSource, vi.fn(), manifest, compact);
 		const original = await load();
 		expect(await (await original(local + encoder)).text()).toBe('original weights');
 		expect(request).toHaveBeenCalledTimes(3);
 		request.mockClear();
 		const smaller = await load(true);
-		expect(request.mock.calls.map(([url]) => url.href).sort()).toEqual([compact(encoder).href, compact(decoder).href].sort());
-		expect(spy).toHaveBeenCalledWith(expect.anything(), 16, expect.objectContaining({ blocks: 374, sha256: '8e23c6ce1a79d4f411b94afa7feefd7cadebba9262405a0224a4ea238658eb43' }));
-		expect(spy).toHaveBeenCalledWith(expect.anything(), 16, expect.objectContaining({ blocks: 375, sha256: '8c2c0720c84da4fb9e86a8a5493a0f008f98f254924b25a4c6a6b6ba1b1ff1c3' }));
+		expect(request.mock.calls.map(([url]) => url.href).sort()).toEqual(
+			[compact(encoder).href, compact(decoder).href].sort()
+		);
+		expect(spy).toHaveBeenCalledWith(
+			expect.anything(),
+			16,
+			expect.objectContaining({
+				blocks: 374,
+				sha256: '8e23c6ce1a79d4f411b94afa7feefd7cadebba9262405a0224a4ea238658eb43'
+			})
+		);
+		expect(spy).toHaveBeenCalledWith(
+			expect.anything(),
+			16,
+			expect.objectContaining({
+				blocks: 375,
+				sha256: '8c2c0720c84da4fb9e86a8a5493a0f008f98f254924b25a4c6a6b6ba1b1ff1c3'
+			})
+		);
 		expect(await (await smaller(local + encoder)).text()).toBe(raw.toString());
 		request.mockClear();
 		const restored = await load();
@@ -313,7 +387,10 @@ describe('switching between original and compact audio codecs', () => {
 		vi.stubGlobal('navigator', {});
 		const request = vi.fn(() => Promise.resolve(new Response('other')));
 		vi.stubGlobal('fetch', request);
-		for (const [base, bytes] of [[source, 16], [pinnedSource, 32]] as const) {
+		for (const [base, bytes] of [
+			[source, 16],
+			[pinnedSource, 32]
+		] as const) {
 			const read = await hostedModelFetch(local, base, vi.fn(), { [encoder]: bytes }, true);
 			expect(await (await read(local + encoder)).text()).toBe('other');
 			expect(request).toHaveBeenLastCalledWith(new URL(encoder, base), expect.anything());
@@ -321,13 +398,17 @@ describe('switching between original and compact audio codecs', () => {
 	});
 
 	it('opens a new worker only when a hosted session changes codec', async () => {
-		const terminate = vi.fn(), open = vi.fn();
+		const terminate = vi.fn(),
+			open = vi.fn();
 		class WorkerStub {
 			onmessage?: (event: MessageEvent) => void;
-			constructor() { open(); }
+			constructor() {
+				open();
+			}
 			terminate = terminate;
 			postMessage(request: EngineRequest) {
-				if (request.kind === 'start') this.onmessage?.(new MessageEvent('message', { data: { kind: 'frame' } }));
+				if (request.kind === 'start')
+					this.onmessage?.(new MessageEvent('message', { data: { kind: 'frame' } }));
 			}
 		}
 		vi.stubGlobal('Worker', WorkerStub);

@@ -53,7 +53,8 @@ export class PlayoutClock {
 		const lead = start - now;
 		const pressure = Math.min(1, Math.max(0, (0.28 - lead) / 0.08));
 		const extra = Math.min(duration * 0.18, deficit + Math.max(0, 0.18 - lead) * 0.2) * pressure;
-		const extension = !quiet && extend && this.intervalsSeen >= 4 && extra > 0.002 ? extend(extra) : 0;
+		const extension =
+			!quiet && extend && this.intervalsSeen >= 4 && extra > 0.002 ? extend(extra) : 0;
 		this.end = start + duration + extension;
 		this.previousArrival = now;
 		this.previousQuiet = quiet;

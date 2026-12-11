@@ -15,10 +15,19 @@ const log = vi.hoisted(() => ({
 
 function reply(): HaruFrame {
 	return {
-		audio: new Float32Array(3200), text: ' test', done: false,
+		audio: new Float32Array(3200),
+		text: ' test',
+		done: false,
 		trace: {
-			frame: ++log.steps, inputLatent: null, outputLatent: [], hidden: null,
-			inputRms: 0, outputRms: 0, stepMs: null, tokenId: 0, token: ' test'
+			frame: ++log.steps,
+			inputLatent: null,
+			outputLatent: [],
+			hidden: null,
+			inputRms: 0,
+			outputRms: 0,
+			stepMs: null,
+			tokenId: 0,
+			token: ' test'
 		}
 	};
 }
@@ -26,35 +35,61 @@ function reply(): HaruFrame {
 vi.mock('./audio', () => ({
 	SAMPLE_RATE: 24000,
 	DuplexAudio: class {
-		activate() { return Promise.resolve(); }
-		listen(onFrame: typeof log.capture) { log.capture = onFrame; return Promise.resolve(); }
+		activate() {
+			return Promise.resolve();
+		}
+		listen(onFrame: typeof log.capture) {
+			log.capture = onFrame;
+			return Promise.resolve();
+		}
 		setMuted() {}
 		setVolume() {}
-		play() { return null; }
-		close() { log.audioClosures++; }
+		play() {
+			return null;
+		}
+		close() {
+			log.audioClosures++;
+		}
 	}
 }));
 
 vi.mock('./engine', () => ({
 	HaruEngine: class {
-		constructor() { log.models++; }
-		start() { return Promise.resolve(reply()); }
+		constructor() {
+			log.models++;
+		}
+		start() {
+			return Promise.resolve(reply());
+		}
 		step(pcm: Float32Array) {
 			log.processed.push(pcm);
-			return new Promise<HaruFrame>(resolve => setTimeout(() => resolve(reply()), 145));
+			return new Promise<HaruFrame>((resolve) => setTimeout(() => resolve(reply()), 145));
 		}
-		resetConversation() { log.resets++; return Promise.resolve(); }
-		dispose() { log.disposals++; }
+		resetConversation() {
+			log.resets++;
+			return Promise.resolve();
+		}
+		dispose() {
+			log.disposals++;
+		}
 	}
 }));
 
 let voice: VoiceSession;
-let doc: EventTarget & {hidden: boolean};
+let doc: EventTarget & { hidden: boolean };
 let updates: SessionSnapshot[];
 
 beforeEach(() => {
 	vi.useFakeTimers();
-	Object.assign(log, { models: 0, resets: 0, disposals: 0, audioClosures: 0, steps: 0, capture: undefined, processed: [] });
+	Object.assign(log, {
+		models: 0,
+		resets: 0,
+		disposals: 0,
+		audioClosures: 0,
+		steps: 0,
+		capture: undefined,
+		processed: []
+	});
 	doc = Object.assign(new EventTarget(), { hidden: false });
 	vi.stubGlobal('document', doc);
 	vi.stubGlobal('window', { isSecureContext: true });
@@ -62,7 +97,7 @@ beforeEach(() => {
 	vi.stubGlobal('AudioContext', class {});
 	vi.stubGlobal('AudioWorkletNode', class {});
 	updates = [];
-	voice = new VoiceSession(s => updates.push(s));
+	voice = new VoiceSession((s) => updates.push(s));
 });
 
 afterEach(() => {
@@ -107,8 +142,12 @@ describe('live call latency and model lifetime', () => {
 		await voice.start(defaultSettings());
 		const capture = log.capture!;
 		const soft = () => new Float32Array(3200).fill(0.00002);
-		const first = soft(), quietA = new Float32Array(3200), quietB = new Float32Array(3200);
-		const quietC = new Float32Array(3200), quietD = new Float32Array(3200), last = soft();
+		const first = soft(),
+			quietA = new Float32Array(3200),
+			quietB = new Float32Array(3200);
+		const quietC = new Float32Array(3200),
+			quietD = new Float32Array(3200),
+			last = soft();
 		const before = updates.length;
 		for (const pcm of [first, quietA, quietB, quietC, quietD, last]) capture(pcm);
 		expect(updates.length).toBe(before);
@@ -124,9 +163,12 @@ describe('live call latency and model lifetime', () => {
 
 	it('keeps soft speech and short pauses during sustained backlog', async () => {
 		await voice.start(defaultSettings());
-		const softSpeech = Array.from({length: 26}, (_, j) => Float32Array.from(
-			{length: 3200}, (_, i) => 0.00005 * Math.sin(2 * Math.PI * (160 + j) * i / 24_000)
-		));
+		const softSpeech = Array.from({ length: 26 }, (_, j) =>
+			Float32Array.from(
+				{ length: 3200 },
+				(_, i) => 0.00005 * Math.sin((2 * Math.PI * (160 + j) * i) / 24_000)
+			)
+		);
 		softSpeech[8].fill(0);
 		softSpeech[16].fill(0);
 		for (const frame of softSpeech) log.capture!(frame);

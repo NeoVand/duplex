@@ -36,7 +36,8 @@ export function audioEnvelope(pcm: Float32Array) {
 }
 
 export function hiddenGroups(values: Float32Array) {
-	const groups = 64, width = values.length / groups;
+	const groups = 64,
+		width = values.length / groups;
 	if (!Number.isInteger(width) || !width) return null;
 	const result: number[] = [];
 	for (let i = 0; i < values.length; i += width) result.push(rms(values.subarray(i, i + width)));

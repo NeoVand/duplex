@@ -8,11 +8,14 @@ const chunks = blocks.map((block) => createHash('sha256').update(block).digest('
 const bytes = Uint8Array.from(blocks.flatMap((block) => [...block]));
 const packed = (data: Uint8Array) => new Response(gzipSync(data)).body!;
 
-it.each(['plain', 'planes'])('verifies and recovers %s blocks, including an odd tail', async (layout) => {
-	const data = layout === 'planes' ? Uint8Array.of(11, 33, 55, 22, 44, 66, 88, 77) : bytes;
-	const stream = restorePackedModel(packed(data), { decodedBytes: 8, layout, chunks }, 5);
-	expect(new Uint8Array(await new Response(stream).arrayBuffer())).toEqual(bytes);
-});
+it.each(['plain', 'planes'])(
+	'verifies and recovers %s blocks, including an odd tail',
+	async (layout) => {
+		const data = layout === 'planes' ? Uint8Array.of(11, 33, 55, 22, 44, 66, 88, 77) : bytes;
+		const stream = restorePackedModel(packed(data), { decodedBytes: 8, layout, chunks }, 5);
+		expect(new Uint8Array(await new Response(stream).arrayBuffer())).toEqual(bytes);
+	}
+);
 
 it.each([
 	{ data: bytes.subarray(0, 6), issue: 'Incomplete' },

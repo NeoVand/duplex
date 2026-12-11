@@ -17,8 +17,15 @@ export interface SessionSnapshot {
 }
 
 export const initialSession: SessionSnapshot = {
-	phase: 'idle', status: 'Ready to start', progress: null,
-	level: 0, textDelta: '', muted: false, error: null, trace: null, playback: null
+	phase: 'idle',
+	status: 'Ready to start',
+	progress: null,
+	level: 0,
+	textDelta: '',
+	muted: false,
+	error: null,
+	trace: null,
+	playback: null
 };
 
 interface Call {
@@ -38,14 +45,23 @@ function levelOf(pcm: Float32Array) {
 
 /** Find a quiet frame with quieter-than-threshold audio on both sides. */
 function insidePause(queue: Call['queue'], nextLevel: number, threshold: number) {
-	return queue.findIndex((item, i) => i > 0 && item.level <= threshold &&
-		queue[i - 1].level <= threshold && (queue[i + 1]?.level ?? nextLevel) <= threshold);
+	return queue.findIndex(
+		(item, i) =>
+			i > 0 &&
+			item.level <= threshold &&
+			queue[i - 1].level <= threshold &&
+			(queue[i + 1]?.level ?? nextLevel) <= threshold
+	);
 }
 
 export class VoiceSession {
 	private state = { ...initialSession };
 	private call: Call | null = null;
-	private standby?: { engine: HaruEngine; ready: Promise<void>; timer: ReturnType<typeof setTimeout> };
+	private standby?: {
+		engine: HaruEngine;
+		ready: Promise<void>;
+		timer: ReturnType<typeof setTimeout>;
+	};
 	private volume = 1;
 	private disposed = false;
 	private change: (snapshot: SessionSnapshot) => void;
@@ -63,25 +79,45 @@ export class VoiceSession {
 		if (this.disposed || this.call) return;
 		let owner: Call | undefined;
 		try {
-			if (!window.isSecureContext) throw new Error('Open Haru on localhost or HTTPS to enable the microphone and WebGPU.');
-			if (!navigator.gpu) throw new Error('WebGPU is unavailable. Open Haru in a current browser with WebGPU and hardware acceleration enabled.');
-			if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined' || typeof AudioWorkletNode === 'undefined') {
-				throw new Error('This browser cannot capture microphone audio. Open Haru in a browser with Web Audio and microphone support.');
+			if (!window.isSecureContext)
+				throw new Error('Open Haru on localhost or HTTPS to enable the microphone and WebGPU.');
+			if (!navigator.gpu)
+				throw new Error(
+					'WebGPU is unavailable. Open Haru in a current browser with WebGPU and hardware acceleration enabled.'
+				);
+			if (
+				!navigator.mediaDevices?.getUserMedia ||
+				typeof AudioContext === 'undefined' ||
+				typeof AudioWorkletNode === 'undefined'
+			) {
+				throw new Error(
+					'This browser cannot capture microphone audio. Open Haru in a browser with Web Audio and microphone support.'
+				);
 			}
 			const audio = new DuplexAudio();
 			let engine: HaruEngine;
 			const standby = this.takeStandby();
 			try {
-				engine = standby?.engine ?? new HaruEngine((status, progress) => {
-					if (this.call?.engine === engine) this.update({ status, progress });
-				});
+				engine =
+					standby?.engine ??
+					new HaruEngine((status, progress) => {
+						if (this.call?.engine === engine) this.update({ status, progress });
+					});
 			} catch (cause) {
 				audio.close();
 				throw cause;
 			}
 			const call: Call = { audio, engine, queue: [], processing: false, finished: false, level: 0 };
 			owner = this.call = call;
-			this.update({ phase: 'loading', status: 'Preparing Haru', progress: null, error: null, level: 0, trace: null, playback: null });
+			this.update({
+				phase: 'loading',
+				status: 'Preparing Haru',
+				progress: null,
+				error: null,
+				level: 0,
+				trace: null,
+				playback: null
+			});
 			audio.setVolume(this.volume);
 			audio.setMuted(this.state.muted);
 			await audio.activate();
@@ -95,7 +131,9 @@ export class VoiceSession {
 			try {
 				await audio.listen(
 					(pcm) => this.receive(call, pcm),
-					(message) => { if (this.call === call) this.fail(message); }
+					(message) => {
+						if (this.call === call) this.fail(message);
+					}
 				);
 			} catch (cause) {
 				throw new Error(microphoneError(cause), { cause });
@@ -121,7 +159,8 @@ export class VoiceSession {
 			if (drop < 0 && queue.length >= 12) {
 				// Recover from prolonged overload at a trough well below nearby sound.
 				// At the four-second hard limit drop the quietest audio first.
-				let quietest = 0, loudest = level;
+				let quietest = 0,
+					loudest = level;
 				for (let i = 0; i < queue.length; i++) {
 					if (queue[i].level < queue[quietest].level) quietest = i;
 					loudest = Math.max(loudest, queue[i].level);
@@ -147,7 +186,12 @@ export class VoiceSession {
 				this.play(call, frame, inputEnvelope);
 			}
 		} catch (cause) {
-			if (this.call === call) this.fail(cause instanceof Error ? cause.message : 'Inference stopped. Start a new session to reconnect.');
+			if (this.call === call)
+				this.fail(
+					cause instanceof Error
+						? cause.message
+						: 'Inference stopped. Start a new session to reconnect.'
+				);
 		} finally {
 			call.processing = false;
 		}
@@ -156,8 +200,13 @@ export class VoiceSession {
 	private play(call: Call, frame: HaruFrame, inputEnvelope?: number[]) {
 		const playback = call.audio.play(frame.audio, frame.trace.outputRms) ?? null;
 		const trace = { ...frame.trace, inputEnvelope, outputEnvelope: audioEnvelope(frame.audio) };
-		this.update({ playback, trace, textDelta: frame.text, level: call.level,
-			status: call.queue.length >= 12 ? 'GPU is catching up' : 'Listening' });
+		this.update({
+			playback,
+			trace,
+			textDelta: frame.text,
+			level: call.level,
+			status: call.queue.length >= 12 ? 'GPU is catching up' : 'Listening'
+		});
 		if (frame.done) {
 			call.finished = true;
 			call.audio.finishPlayback(() => {

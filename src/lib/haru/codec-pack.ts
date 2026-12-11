@@ -23,7 +23,7 @@ function fillProducts(bits: number, base: number) {
 		let mantissa = product >> shift;
 		const remainder = product - (mantissa << shift);
 		const step = 1 << shift;
-		if (2 * remainder > step || (2 * remainder === step && (mantissa & 1))) mantissa++;
+		if (2 * remainder > step || (2 * remainder === step && mantissa & 1)) mantissa++;
 		if (mantissa === 2048) {
 			mantissa = 1024;
 			power++;
@@ -47,7 +47,7 @@ function restore(payload: Uint8Array<ArrayBuffer>, length: number, stride: numbe
 		const zero = (payload[pair + 4] >> (4 * side)) & 15;
 		const start = pair + 5 + 16 * side;
 		const row = Math.floor(group / stride);
-		let write = row * stride * 32 + group % stride;
+		let write = row * stride * 32 + (group % stride);
 		for (let k = start; k < start + 16; k++) {
 			const byte = payload[k];
 			const a = (byte & 15) - zero;
@@ -73,9 +73,15 @@ export function decodeCodecPack(
 	expectedBytes: number,
 	index?: { blocks: number; sha256: string }
 ) {
-	if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0) throw new Error('Invalid codec shard size.');
-	if (index && (!Number.isSafeInteger(index.blocks) || index.blocks < 1 ||
-		index.blocks > Math.min(65536, expectedBytes) || !/^[a-f0-9]{64}$/.test(index.sha256))) {
+	if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0)
+		throw new Error('Invalid codec shard size.');
+	if (
+		index &&
+		(!Number.isSafeInteger(index.blocks) ||
+			index.blocks < 1 ||
+			index.blocks > Math.min(65536, expectedBytes) ||
+			!/^[a-f0-9]{64}$/.test(index.sha256))
+	) {
 		throw new Error('Invalid Q4 header index.');
 	}
 	// A pinned hash of the ordered headers binds every verified block to its exact
@@ -113,7 +119,8 @@ export function decodeCodecPack(
 			try {
 				if (!written) {
 					const magic = await read(4);
-					if (String.fromCharCode(...magic) !== 'HQ41') throw new Error('Unsupported Q4 codec shard.');
+					if (String.fromCharCode(...magic) !== 'HQ41')
+						throw new Error('Unsupported Q4 codec shard.');
 				}
 				const header = await read(40);
 				if (headers) {
@@ -124,7 +131,12 @@ export function decodeCodecPack(
 				const view = new DataView(header.buffer);
 				const size = view.getUint32(0, true);
 				const stride = view.getUint32(4, true);
-				if (!size || size > maxBlock || written + size > expectedBytes || (stride && size % (64 * stride))) {
+				if (
+					!size ||
+					size > maxBlock ||
+					written + size > expectedBytes ||
+					(stride && size % (64 * stride))
+				) {
 					throw new Error('Invalid Q4 codec block size or layout.');
 				}
 				const data = await read(stride ? Math.ceil(size / 128) * 37 : size);
@@ -132,7 +144,8 @@ export function decodeCodecPack(
 				const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', block));
 				if (digest.some((b, i) => b !== header[8 + i])) throw new Error('Damaged Q4 codec block.');
 				written += size;
-				if (written === expectedBytes && (await hasBytes())) throw new Error('Unexpected bytes after Q4 codec shard.');
+				if (written === expectedBytes && (await hasBytes()))
+					throw new Error('Unexpected bytes after Q4 codec shard.');
 				if (written === expectedBytes && headers && index) {
 					if (headerOffset !== headers.length) throw new Error('Unexpected Q4 header count.');
 					const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', headers));
@@ -148,12 +161,20 @@ export function decodeCodecPack(
 			} catch (cause) {
 				if (cancelled) return;
 				controller.error(cause);
-				try { await reader.cancel(cause); } finally { reader.releaseLock(); }
+				try {
+					await reader.cancel(cause);
+				} finally {
+					reader.releaseLock();
+				}
 			}
 		},
 		async cancel(reason) {
 			cancelled = true;
-			try { await reader.cancel(reason); } finally { reader.releaseLock(); }
+			try {
+				await reader.cancel(reason);
+			} finally {
+				reader.releaseLock();
+			}
 		}
 	});
 }

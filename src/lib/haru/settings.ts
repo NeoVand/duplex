@@ -1,7 +1,10 @@
 import cards from './card-templates.json';
 
 export type Language = keyof typeof cards.templates;
-export const languages = cards.languages.map(({ code, label }) => ({ code: code as Language, label }));
+export const languages = cards.languages.map(({ code, label }) => ({
+	code: code as Language,
+	label
+}));
 
 export function defaultSettings() {
 	return {
@@ -66,7 +69,12 @@ export function normalizeSettings(input: unknown): HaruSettings {
 		if (typeof data[field] === 'string') result[field] = data[field].slice(0, 5000);
 	}
 	if (data.gender === 'female' || data.gender === 'male') result.gender = data.gender;
-	if (data.backchannel === '' || data.backchannel === 'low' || data.backchannel === 'mid' || data.backchannel === 'high') {
+	if (
+		data.backchannel === '' ||
+		data.backchannel === 'low' ||
+		data.backchannel === 'mid' ||
+		data.backchannel === 'high'
+	) {
 		result.backchannel = data.backchannel;
 	}
 	for (const field of ['dryEnabled', 'speakFirst', 'compactCodec'] as const) {

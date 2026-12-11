@@ -61,7 +61,9 @@ export function microphoneError(cause: unknown): string {
 				return 'Your microphone is busy or unavailable. Check your audio input and try again.';
 		}
 	}
-	return cause instanceof Error ? cause.message : 'The microphone could not start. Check your audio input and try again.';
+	return cause instanceof Error
+		? cause.message
+		: 'The microphone could not start. Check your audio input and try again.';
 }
 
 export class DuplexAudio {
@@ -76,7 +78,10 @@ export class DuplexAudio {
 	private onDrain?: () => void;
 	private lastPlayback?: AudioBufferSourceNode;
 
-	constructor() {
+	constructor(
+		private readonly targetRate = SAMPLE_RATE,
+		private readonly frameSamples = FRAME_SAMPLES
+	) {
 		this.gain.connect(this.context.destination);
 	}
 
@@ -85,7 +90,10 @@ export class DuplexAudio {
 		return this.context.resume();
 	}
 
-	async listen(onFrame: (pcm: Float32Array<ArrayBuffer>) => void, onFailure: (message: string) => void) {
+	async listen(
+		onFrame: (pcm: Float32Array<ArrayBuffer>) => void,
+		onFailure: (message: string) => void
+	) {
 		await this.context.audioWorklet.addModule(captureModule);
 		if (this.ended) return;
 		const stream = await navigator.mediaDevices.getUserMedia({
@@ -98,18 +106,21 @@ export class DuplexAudio {
 		this.stream = stream;
 		for (const track of stream.getAudioTracks()) {
 			track.enabled = !this.muted;
-			track.onended = () => onFailure('Your microphone disconnected. Reconnect it and start a new session.');
+			track.onended = () =>
+				onFailure('Your microphone disconnected. Reconnect it and start a new session.');
 		}
 		this.capture = new AudioWorkletNode(this.context, 'haru-capture', {
 			channelCount: 1,
+			processorOptions: { targetRate: this.targetRate, frameSamples: this.frameSamples },
 			channelCountMode: 'explicit',
 			numberOfInputs: 1,
 			numberOfOutputs: 0
 		});
 		this.capture.port.onmessage = (event: MessageEvent<Float32Array<ArrayBuffer>>) => {
-			if (!this.ended) onFrame(this.muted ? new Float32Array(FRAME_SAMPLES) : event.data);
+			if (!this.ended) onFrame(this.muted ? new Float32Array(this.frameSamples) : event.data);
 		};
-		this.capture.onprocessorerror = () => onFailure('Audio capture stopped. Check your microphone and try again.');
+		this.capture.onprocessorerror = () =>
+			onFailure('Audio capture stopped. Check your microphone and try again.');
 		this.mic = this.context.createMediaStreamSource(stream);
 		this.mic.connect(this.capture);
 	}
@@ -117,10 +128,15 @@ export class DuplexAudio {
 	play(samples: Float32Array, rms: number) {
 		if (this.ended || !samples.length) return;
 		let rendered = samples;
-		const { start, health } = this.playout.schedule(this.context.currentTime, samples.length / SAMPLE_RATE, rms, (seconds) => {
-			rendered = extendSpeechBlock(samples, Math.round(seconds * SAMPLE_RATE));
-			return (rendered.length - samples.length) / SAMPLE_RATE;
-		});
+		const { start, health } = this.playout.schedule(
+			this.context.currentTime,
+			samples.length / SAMPLE_RATE,
+			rms,
+			(seconds) => {
+				rendered = extendSpeechBlock(samples, Math.round(seconds * SAMPLE_RATE));
+				return (rendered.length - samples.length) / SAMPLE_RATE;
+			}
+		);
 		const buffer = this.context.createBuffer(1, rendered.length, SAMPLE_RATE);
 		buffer.getChannelData(0).set(rendered);
 		const source = this.context.createBufferSource();
@@ -149,7 +165,11 @@ export class DuplexAudio {
 	}
 
 	setVolume(volume: number) {
-		this.gain.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)), this.context.currentTime, 0.015);
+		this.gain.gain.setTargetAtTime(
+			Math.max(0, Math.min(1, volume)),
+			this.context.currentTime,
+			0.015
+		);
 	}
 
 	close() {

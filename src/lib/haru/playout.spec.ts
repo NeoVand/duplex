@@ -66,7 +66,7 @@ describe('speech playout', () => {
 		let extended = 0;
 		for (let i = 0; i < 140; i++) {
 			let extension = 0;
-			const frame = clock.schedule(i * 0.149, duration, 0.12, seconds => {
+			const frame = clock.schedule(i * 0.149, duration, 0.12, (seconds) => {
 				extended++;
 				extension = Math.round(seconds * 24_000) / 24_000;
 				return extension;
