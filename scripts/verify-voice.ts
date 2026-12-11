@@ -28,12 +28,29 @@ try {
 	await page.getByRole('button', { name: 'Start session', exact: true }).click();
 	const error = page.getByRole('alert');
 	const reply = page.locator('.transcript-content p').first();
+	const timer = setInterval(() => {
+		void page
+			.locator('.session-note')
+			.first()
+			.textContent({ timeout: 1000 })
+			.then((s) => {
+				if (s) console.log(s.trim());
+			})
+			.catch(() => {});
+	}, 30_000);
+	timer.unref();
 	await Promise.race([
-		reply.waitFor({ state: 'visible', timeout: 20 * 60 * 1000 }),
+		page.waitForFunction(
+			() =>
+				(document.querySelector('.transcript-content p')?.textContent?.trim().length ?? 0) >= 15,
+			undefined,
+			{ timeout: 20 * 60 * 1000 }
+		),
 		error.waitFor({ state: 'visible', timeout: 20 * 60 * 1000 }).then(async () => {
 			throw new Error(await error.innerText());
 		})
 	]);
+	clearInterval(timer);
 	console.log(model, await reply.innerText());
 	await page.getByRole('button', { name: 'End session', exact: true }).click();
 	await page.getByRole('button', { name: 'Start session', exact: true }).waitFor();

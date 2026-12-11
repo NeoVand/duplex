@@ -72,7 +72,7 @@ export async function loadFiles(
 			missing.push([key, size]);
 		}
 		if (dir && missing.length) {
-			const estimate = await navigator.storage.estimate().catch(() => ({}) as StorageEstimate);
+			const estimate = await navigator.storage.estimate().catch((): StorageEstimate => ({}));
 			if (
 				estimate.quota !== undefined &&
 				estimate.usage !== undefined &&
