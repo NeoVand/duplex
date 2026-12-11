@@ -70,6 +70,9 @@ export class AmphionModel {
 	private lastVoice = -100;
 	private answered = true;
 	private yieldNext = false;
+	private overlap: ort.Tensor[] = [];
+	private quietOverlap = 0;
+	private yieldPending = false;
 	private yieldScores: number[] = [];
 	private transcript = '';
 	private phrase = '';
@@ -249,13 +252,35 @@ export class AmphionModel {
 		const result = await this.read(
 			await this.forward(await this.fuse(this.previous, encoded, closed, true, this.yieldNext))
 		);
+		if (this.yieldNext && this.overlap.length) {
+			for (const frame of [...this.overlap, encoded]) {
+				(await this.forward(await this.fuse(cfg.pad, frame, true, true))).dispose();
+			}
+		}
+		if (this.open && !closed) {
+			this.quietOverlap = level >= 0.02 ? 0 : this.quietOverlap + 1;
+			if (this.quietOverlap > 3) this.overlap = [];
+			else if (!this.quietOverlap || this.overlap.length) {
+				this.overlap.push(encoded);
+				if (this.overlap.length > 25) this.overlap.shift();
+			}
+		} else {
+			this.overlap = [];
+			this.quietOverlap = 0;
+		}
 		this.yieldNext = false;
 		const useNull = cfg.preset.yield_readout === 'null' && !closed;
 		const score = (
 			await this.yieldHead.step({ encoded, hidden: result.hidden, use_null: scalar(+useNull) })
 		).probability;
-		this.yieldScores.push(Number(score.data[0]));
+		if (this.open) this.yieldScores.push(Number(score.data[0]));
+		else {
+			this.yieldScores = [];
+			this.yieldPending = false;
+		}
 		if (this.yieldScores.length > cfg.preset.yield_window) this.yieldScores.shift();
+		const yieldProbability = 1 - this.yieldScores.reduce((keep, p) => keep * (1 - p), 1);
+		this.yieldPending ||= yieldProbability >= cfg.preset.yield_threshold;
 		score.dispose();
 		result.hidden.dispose();
 		const gap = this.frame - this.lastVoice;
@@ -269,11 +294,7 @@ export class AmphionModel {
 				: 0
 		);
 		result.logits.dispose();
-		if (
-			this.open &&
-			this.talkOver >= cfg.preset.min_user_speech_frames &&
-			this.yieldScores.every((x) => x >= cfg.preset.yield_threshold)
-		) {
+		if (this.open && this.talkOver >= cfg.preset.min_user_speech_frames && this.yieldPending) {
 			this.open = false;
 			this.yieldNext = true;
 			this.phrase = '';

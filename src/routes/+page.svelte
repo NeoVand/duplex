@@ -10,16 +10,29 @@
 	} from '#lib/voice/studio.ts';
 	import Signal from '#lib/studio/Signal.svelte';
 	import Icon from '#lib/studio/Icon.svelte';
-	import sampleLevels from '#lib/studio/sample-levels.json';
+	import { samples } from '#lib/voice/samples.ts';
+	import type { AssetPath } from '$app/types';
 	import mark from '#lib/assets/favicon.svg';
 
 	const repository = 'https://github.com/NeoVand/duplex';
 	const paper = 'https://huggingface.co/papers/2612.13684';
-	const sampleDuration = 16;
+	const prompt = 'What color is the sky on a clear day?';
 	let selected = $state<string>(defaultModelId);
 	let ready = $state(false);
 	let hasDeviceVoice = $state<boolean | null>(null);
 	let model = $derived(models.find((entry) => entry.id === selected) ?? models[0]);
+	let sample = $derived(samples[model.id]);
+	let sampleName = $derived(model.family === 'Haru' ? 'Haru' : model.name + ' ' + model.size);
+	let sampleUrl = $derived(sample && asset(sample.file.slice(1) as AssetPath));
+	let waveform = $derived.by(() => {
+		if (!sample) return [];
+		const count = Math.min(sample.levels.length, 64);
+		return Array.from({ length: count }, (_, i) => {
+			const start = Math.floor((i * sample.levels.length) / count);
+			const end = Math.floor(((i + 1) * sample.levels.length) / count);
+			return Math.max(0, ...sample.levels.slice(start, end));
+		});
+	});
 	let snapshot = $state.raw<StudioSnapshot>(initialSnapshot);
 	let session: StudioSession | undefined;
 	let audio: HTMLAudioElement | undefined;
@@ -45,11 +58,11 @@
 						: 'Standby'
 	);
 	let sampleLevel = $derived(
-		nowPlaying && outputOn
-			? sampleLevels[
+		nowPlaying && outputOn && sample
+			? sample.levels[
 					Math.min(
-						sampleLevels.length - 1,
-						Math.floor((sampleTime / sampleDuration) * sampleLevels.length)
+						sample.levels.length - 1,
+						Math.floor((sampleTime / sample.duration) * sample.levels.length)
 					)
 				]
 			: 0
@@ -68,6 +81,7 @@
 	let outputLevel = $derived(
 		nowPlaying ? sampleLevel : inCall && outputOn ? bounded(snapshot.output) : 0
 	);
+	let transcript = $derived(nowPlaying ? sample?.transcript : snapshot.text);
 	let audioTime = $derived(timecode(nowPlaying ? sampleTime : elapsed));
 	const bars = Array.from({ length: 18 }, (_, i) => i);
 
@@ -93,6 +107,8 @@
 		if (occupied || !models.some((m) => m.id === id)) return;
 		if (selected !== id) {
 			stopSample();
+			sampleTime = 0;
+			sampleError = '';
 			session?.dispose();
 			session = new StudioSession(update);
 			session.setVolume(outputOn ? 1 : 0);
@@ -128,18 +144,23 @@
 			stopSample();
 			return;
 		}
+		const player = audio;
 		try {
-			if (audio.currentTime < 0.01 || audio.ended) audio.currentTime = 5.1;
-			await audio.play();
-		} catch {
-			sampleError = 'Playback failed. Try playing the Haru sample again.';
+			// The original Haru recording starts with its listening interval.
+			if (model.family === 'Haru' && (player.currentTime < 0.01 || player.ended))
+				player.currentTime = 5.1;
+			await player.play();
+		} catch (error) {
+			if (audio === player && !(error instanceof DOMException && error.name === 'AbortError')) {
+				sampleError = 'Playback failed. Try playing the sample again.';
+			}
 		}
 	}
 	function mountAudio(element: HTMLAudioElement) {
 		audio = element;
 		return () => {
 			element.pause();
-			audio = undefined;
+			if (audio === element) audio = undefined;
 		};
 	}
 	function mountLibrary(element: HTMLDialogElement) {
@@ -242,7 +263,7 @@
 					<div class="scope-legend">
 						<span><i class="channel-dot input"></i>Mic input</span><span>
 							<i class="channel-dot output"></i>{nowPlaying
-								? 'Haru sample'
+								? sampleName + ' sample'
 								: showsSpeechActivity
 									? 'Voice activity'
 									: 'Model output'}
@@ -374,10 +395,12 @@
 				<span class="section-icon"><Icon name="text" size={19} /></span>
 				<h2 id="transcript-title">Transcript</h2>
 			</div>
-			{#if snapshot.text}
+			{#if transcript}
 				<div class="transcript-content" {@attach mountTranscript}>
-					<span class="transcript-author"><i class="channel-dot output"></i>{model.family}</span>
-					<p>{snapshot.text}</p>
+					<span class="transcript-author">
+						<i class="channel-dot output"></i>{nowPlaying ? sampleName + ' recording' : model.name}
+					</span>
+					<p>{transcript}</p>
 				</div>
 			{:else}
 				<p class="transcript-empty">
@@ -388,34 +411,41 @@
 			{/if}
 		</section>
 
-		<section class="sample panel" aria-labelledby="sample-title">
-			<div class="sample-controls">
-				<button
-					type="button"
-					class="sample-play"
-					aria-label={nowPlaying ? 'Pause Haru sample' : 'Play Haru sample'}
-					disabled={!ready || occupied}
-					onclick={toggleSample}
-				>
-					<Icon name={nowPlaying ? 'pause' : 'play'} size={18} />
-				</button>
-				<div>
-					<h2 id="sample-title">Haru voice sample</h2>
-					<p>
-						{nowPlaying ? timecode(sampleTime) : 'Recorded reply'}<span aria-hidden="true">
-							/
-						</span>0:16
-					</p>
+		{#if sample}
+			<section class="sample panel" aria-labelledby="sample-title">
+				<div class="sample-controls">
+					<button
+						type="button"
+						class="sample-play"
+						aria-label={(nowPlaying ? 'Pause ' : 'Play ') + sampleName + ' sample'}
+						disabled={!ready || occupied}
+						onclick={toggleSample}
+					>
+						<Icon name={nowPlaying ? 'pause' : 'play'} size={18} />
+					</button>
+					<div>
+						<h2 id="sample-title">{sampleName} sample</h2>
+						<p>
+							{model.family === 'Haru' ? 'Recorded reply' : 'Supertonic voice'}
+							<span aria-hidden="true"> / </span>
+							{timecode(Math.round(sample.duration))}
+						</p>
+					</div>
 				</div>
-			</div>
-			<div class="clip-wave" aria-hidden="true">
-				{#each sampleLevels.filter((_, i) => i % 2 === 0) as v, i (i)}<i
-						class={{ played: (sampleTime / sampleDuration) * 64 > i && sampleTime > 0 }}
-						style:height={Math.max(2, Math.sqrt(v) * 26) + 'px'}
-					></i>{/each}
-			</div>
-			{#if sampleError}<p class="error" role="alert">{sampleError}</p>{/if}
-		</section>
+				<div class="clip-wave" aria-hidden="true">
+					{#each waveform as v, i (i)}<i
+							class={{
+								played: (sampleTime / sample.duration) * waveform.length > i && sampleTime > 0
+							}}
+							style:height={Math.max(2, Math.sqrt(v) * 26) + 'px'}
+						></i>{/each}
+				</div>
+				{#if model.family === 'AmphionLive'}<p class="sample-prompt">
+						<strong>Prompt</strong> “{prompt}”
+					</p>{/if}
+				{#if sampleError}<p class="error" role="alert">{sampleError}</p>{/if}
+			</section>
+		{/if}
 	</div>
 	<footer>
 		<span><img src={mark} width="18" height="18" alt="" />Duplex</span>
@@ -425,21 +455,26 @@
 	</footer>
 </main>
 
-<audio
-	src={asset('haru-example.mp3')}
-	preload="none"
-	{@attach mountAudio}
-	onplay={() => {
-		nowPlaying = true;
-	}}
-	onpause={() => {
-		nowPlaying = false;
-	}}
-	onended={() => {
-		nowPlaying = false;
-		sampleTime = 0;
-	}}
-></audio>
+{#if sample}{#key sample.file}
+		<audio
+			src={sampleUrl}
+			muted={!outputOn}
+			preload="none"
+			{@attach mountAudio}
+			onplay={(event) => {
+				if (event.currentTarget === audio) nowPlaying = true;
+			}}
+			onpause={(event) => {
+				if (event.currentTarget === audio) nowPlaying = false;
+			}}
+			onended={(event) => {
+				if (event.currentTarget === audio) {
+					nowPlaying = false;
+					sampleTime = 0;
+				}
+			}}
+		></audio>
+	{/key}{/if}
 
 <dialog class="library" aria-labelledby="library-title" {@attach mountLibrary}>
 	<div class="library-top">

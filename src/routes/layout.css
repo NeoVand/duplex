@@ -628,6 +628,17 @@ progress {
 	margin-top: 3px;
 	font-variant-numeric: tabular-nums;
 }
+.sample p.sample-prompt {
+	font-size: 12px;
+	line-height: 1.45;
+	margin-top: 4px;
+	color: var(--ink);
+}
+.sample-prompt strong {
+	font-weight: 600;
+	color: var(--muted);
+	margin-right: 3px;
+}
 .sample-controls p span {
 	padding: 0 3px;
 	color: #8793a6;
@@ -866,10 +877,17 @@ footer img {
 		margin-bottom: 12px;
 	}
 	.sample {
-		flex-direction: row;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(60px, 0.55fr);
 		align-items: center;
-		justify-content: space-between;
-		gap: 14px;
+		gap: 8px 14px;
+	}
+	.sample .sample-prompt,
+	.sample .error {
+		grid-column: 1 / -1;
+	}
+	.sample-controls h2 {
+		overflow-wrap: anywhere;
 	}
 	.sample-controls {
 		flex: 0 0 auto;

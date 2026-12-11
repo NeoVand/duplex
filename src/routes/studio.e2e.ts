@@ -36,6 +36,7 @@ test('the recorded Haru sample plays without model setup or microphone access', 
 	page
 }) => {
 	await page.goto(studioUrl);
+	await page.getByLabel('Voice model').selectOption(haru.id);
 	await page.getByRole('button', { name: 'Play Haru sample' }).click();
 	await expect(page.getByText('Sample playback')).toBeVisible();
 	await expect
@@ -48,6 +49,43 @@ test('the recorded Haru sample plays without model setup or microphone access', 
 	await page.getByRole('button', { name: 'Pause Haru sample' }).click();
 	await expect(page.getByText('Standby', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Start session' })).toBeEnabled();
+});
+
+test('switching checkpoints stops playback and loads the matching recording', async ({ page }) => {
+	await page.goto(studioUrl);
+	const picker = page.getByLabel('Voice model');
+	const seen = new Set<string>();
+	const audio = page.locator('audio');
+	const transcript = page.getByRole('region', { name: 'Transcript' });
+	for (const model of models.filter((entry) => entry.family === 'AmphionLive')) {
+		await picker.selectOption(model.id);
+		const card = page.getByRole('region', { name: model.name + ' ' + model.size + ' sample' });
+		await expect(card).toBeVisible();
+		await expect(card).toContainText('What color is the sky on a clear day?');
+		await expect(card).toContainText('Supertonic voice');
+		const source = await audio.evaluate((element: HTMLAudioElement) => element.src);
+		expect(source).toMatch(/\.mp3$/);
+		expect(seen.has(source)).toBe(false);
+		seen.add(source);
+		await expect(page.getByText('Standby', { exact: true })).toBeVisible();
+		await card.getByRole('button', { name: /^Play / }).click();
+		await expect(transcript).toContainText(model.name + ' ' + model.size + ' recording');
+		await expect(transcript.locator('.transcript-content p')).toHaveText(/\S/);
+		const seconds = Math.round(
+			await audio.evaluate((element: HTMLAudioElement) => element.duration)
+		);
+		expect(seconds).toBeGreaterThan(0);
+		const duration = [Math.floor(seconds / 60), seconds % 60]
+			.map((n) => String(n).padStart(2, '0'))
+			.join(':');
+		await expect(card).toContainText(duration);
+		await expect(card.getByRole('button', { name: /^Pause / })).toBeVisible();
+	}
+	await picker.selectOption(haru.id);
+	await expect(page.getByRole('button', { name: 'Play Haru sample' })).toBeVisible();
+	await expect
+		.poll(() => page.locator('audio').evaluate((element: HTMLAudioElement) => element.paused))
+		.toBe(true);
 });
 
 test('a missing GPU leaves the controls usable on a phone', async ({ page }) => {

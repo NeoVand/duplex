@@ -2,7 +2,7 @@
 
 [Open the voice studio](https://neovand.github.io/duplex/)
 
-Choose a checkpoint, start a session and allow microphone access. Talk normally and interrupt while the model is speaking. The two-channel monitor shows microphone activity and model output. The transcript stays in the tab. Play the recorded Haru reply to try the interface before downloading weights.
+Choose a checkpoint, start a session and allow microphone access. Talk normally and interrupt while the model is speaking. The two-channel monitor shows microphone activity and model output. The transcript stays in the tab. Play a recorded reply for any checkpoint to try the studio before downloading weights. Each AmphionLive sample answers the same microphone prompt, “What color is the sky on a clear day?” Supertonic voices those recordings.
 
 | Model                             | Dialogue runtime                                                                                  | Speech output                                                                       |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ GitHub Actions tests pushes and pull requests. Successful builds of `main` publi
 
 ## Models
 
-The browser port uses the published AmphionLive checkpoints. The shared encoder processes two 80 ms frames per call. The dialogue network advances one frame at a time, carrying attention, convolution and recurrent state between calls. The port quantizes matrix weights and uses device speech synthesis for playback. The studio exposes voice Q&A. Each model’s output can differ from the authors’ full serving stack.
+The browser port uses the published AmphionLive checkpoints. The shared encoder processes two 80 ms frames per call. The dialogue network advances one frame at a time, carrying attention, convolution and recurrent state between calls. The port quantizes matrix weights and uses device speech synthesis for playback. The studio exposes voice Q&A. The browser port completes a session at 3,500 Thinker positions to bound GPU memory. Each model’s output can differ from the authors’ full serving stack.
 
 [AmphionLive paper](https://huggingface.co/papers/2612.13684) · [Upstream implementation](https://github.com/AmphionTeam/AmphionLive) · [Browser model bundles](https://huggingface.co/mohsenvand/AmphionLive-1.0-WebGPU) · [Haru browser export](https://huggingface.co/mohsenvand/Haru-4B-ONNX)
 

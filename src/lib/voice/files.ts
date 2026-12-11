@@ -51,10 +51,14 @@ export async function loadFiles(
 	} catch {
 		/* Private browsing may have only memory storage. */
 	}
-	let received = 0;
 	const collect = async () => {
+		let received = 0;
 		const missing: [string, number][] = [];
 		for (const [key, size] of entries) {
+			if (files.has(key)) {
+				received += size;
+				continue;
+			}
 			try {
 				const file = await (await dir?.getFileHandle(key))?.getFile();
 				if (file?.size === size) {
@@ -66,6 +70,15 @@ export async function loadFiles(
 				/* The first download creates this entry. */
 			}
 			missing.push([key, size]);
+		}
+		if (dir && missing.length) {
+			const estimate = await navigator.storage.estimate().catch(() => ({}) as StorageEstimate);
+			if (
+				estimate.quota !== undefined &&
+				estimate.usage !== undefined &&
+				estimate.quota - estimate.usage < total - received
+			)
+				dir = undefined;
 		}
 		report(received / total);
 		let index = 0;
@@ -115,16 +128,19 @@ export async function loadFiles(
 		controller.signal.throwIfAborted();
 		report(1);
 	};
-	try {
-		if (navigator.locks && dir) await navigator.locks.request('duplex-' + base, collect);
-		else await collect();
-	} catch (e) {
-		if (e instanceof DOMException && e.name === 'QuotaExceededError')
-			throw new Error(
-				'There is too little free browser storage. Free space or choose a smaller model.',
-				{ cause: e }
-			);
-		throw e;
-	}
+	const prepare = async () => {
+		try {
+			await collect();
+		} catch (error) {
+			if (!dir || !(error instanceof DOMException) || error.name !== 'QuotaExceededError')
+				throw error;
+			// Some private windows report the regular profile's quota. Keep
+			// completed files and stage the remainder as temporary browser blobs.
+			dir = undefined;
+			await collect();
+		}
+	};
+	if (navigator.locks && dir) await navigator.locks.request('duplex-' + base, prepare);
+	else await prepare();
 	return { bundle, files };
 }
