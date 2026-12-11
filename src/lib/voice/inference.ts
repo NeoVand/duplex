@@ -243,7 +243,9 @@ export class AmphionModel {
 			}
 		} else this.voiced = 0;
 		this.talkOver = level >= 0.02 ? this.talkOver + 1 : 0;
-		const closed = !this.yieldNext && (!this.open || this.previous === cfg.pad);
+		// The end marker still occupies a text slot before the next listening frame.
+		const closed =
+			!this.yieldNext && ((!this.open && this.previous !== cfg.end) || this.previous === cfg.pad);
 		const result = await this.read(
 			await this.forward(await this.fuse(this.previous, encoded, closed, true, this.yieldNext))
 		);

@@ -31,6 +31,12 @@ pnpm exec playwright test
 DUPLEX_BASE=/duplex pnpm build
 ```
 
+To exercise live inference with a recorded microphone prompt, run the optional GPU smoke test on a WebGPU-capable machine. Use a mono WAV recording with speech followed by a pause.
+
+```sh
+pnpm verify:voice https://neovand.github.io/duplex/ amphion-1.7b prompt.wav
+```
+
 GitHub Actions tests pushes and pull requests. Successful builds of `main` publish the static site to GitHub Pages. The model weights are served independently of Pages.
 
 ## Models
