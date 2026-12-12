@@ -62,7 +62,7 @@ test('switching checkpoints stops playback and loads the matching recording', as
 		const card = page.getByRole('region', { name: model.name + ' ' + model.size + ' sample' });
 		await expect(card).toBeVisible();
 		await expect(card).toContainText('What color is the sky on a clear day?');
-		await expect(card).toContainText('Supertonic voice');
+		await expect(card).toContainText('Amphion Female voice');
 		const source = await audio.evaluate((element: HTMLAudioElement) => element.src);
 		expect(source).toMatch(/\.mp3$/);
 		expect(seen.has(source)).toBe(false);
@@ -105,26 +105,20 @@ test('a missing GPU leaves the controls usable on a phone', async ({ page }) => 
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test('speech output reflects the selected model and installed voices', async ({ page }) => {
+test('AmphionLive offers its native voice without the browser speech API', async ({ page }) => {
 	await page.addInitScript(() => {
-		const synth = new EventTarget();
-		Object.assign(synth, { getVoices: () => [], cancel() {} });
-		Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+		Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true });
 	});
 	await page.goto(studioUrl);
-	const picker = page.getByLabel('Voice model');
-	await expect(picker).toBeEnabled();
-	await expect(page.getByText('Supertonic (English)', { exact: true })).toBeVisible();
-	await expect(page.getByText(/263 MB extra/)).toBeVisible();
-	await page.evaluate(() => {
-		Object.assign(window.speechSynthesis, {
-			getVoices: () => [{ localService: true, lang: 'en-US' }]
-		});
-		window.speechSynthesis.dispatchEvent(new Event('voiceschanged'));
-	});
-	await expect(page.getByText('Device voice', { exact: true })).toBeVisible();
-	await expect(page.getByText(/263 MB extra/)).not.toBeVisible();
+	const setup = page.getByRole('region', { name: 'Session setup' });
+	const picker = setup.getByLabel('Voice model');
+	for (const model of models.filter((entry) => entry.family === 'AmphionLive')) {
+		await picker.selectOption(model.id);
+		await expect(setup.getByText('AmphionLive Talker', { exact: true })).toBeVisible();
+		await expect(setup.getByText('Amphion Female', { exact: true })).toBeVisible();
+		await expect(setup.getByRole('button', { name: 'Start session' })).toBeEnabled();
+	}
 	await picker.selectOption(haru.id);
-	await expect(page.getByText('Model audio', { exact: true })).toBeVisible();
-	await expect(page.getByText(/263 MB extra/)).not.toBeVisible();
+	await expect(setup.getByText('Model audio', { exact: true })).toBeVisible();
+	await expect(setup.getByText('Amphion Female', { exact: true })).toHaveCount(0);
 });

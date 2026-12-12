@@ -19,7 +19,6 @@
 	const prompt = 'What color is the sky on a clear day?';
 	let selected = $state<string>(defaultModelId);
 	let ready = $state(false);
-	let hasDeviceVoice = $state<boolean | null>(null);
 	let model = $derived(models.find((entry) => entry.id === selected) ?? models[0]);
 	let sample = $derived(samples[model.id]);
 	let sampleName = $derived(model.family === 'Haru' ? 'Haru' : model.name + ' ' + model.size);
@@ -69,15 +68,6 @@
 	);
 	let inputLevel = $derived(inCall && !snapshot.muted ? bounded(snapshot.input) : 0);
 	let showsSpeechActivity = $derived(model.family === 'AmphionLive' && !nowPlaying);
-	let outputMode = $derived(
-		model.family === 'Haru'
-			? 'Model audio'
-			: hasDeviceVoice === false
-				? 'Supertonic (English)'
-				: hasDeviceVoice
-					? 'Device voice'
-					: 'Local voice'
-	);
 	let outputLevel = $derived(
 		nowPlaying ? sampleLevel : inCall && outputOn ? bounded(snapshot.output) : 0
 	);
@@ -185,12 +175,6 @@
 		};
 	}
 	onMount(() => {
-		const synth = window.speechSynthesis;
-		const checkVoices = () => {
-			hasDeviceVoice = Boolean(synth?.getVoices().some((voice) => voice.localService));
-		};
-		checkVoices();
-		synth?.addEventListener('voiceschanged', checkVoices);
 		ready = true;
 		session = new StudioSession(update);
 		const timer = setInterval(() => {
@@ -199,7 +183,6 @@
 		}, 100);
 		return () => {
 			clearInterval(timer);
-			synth?.removeEventListener('voiceschanged', checkVoices);
 			session?.dispose();
 		};
 	});
@@ -348,16 +331,19 @@
 				</div>
 				<div>
 					<dt>Speech output</dt>
-					<dd>{outputMode}</dd>
+					<dd>{model.family === 'AmphionLive' ? 'AmphionLive Talker' : 'Model audio'}</dd>
 				</div>
+				{#if model.family === 'AmphionLive'}
+					<div>
+						<dt>Voice</dt>
+						<dd>Amphion Female</dd>
+					</div>
+				{/if}
 				<div>
 					<dt>First download</dt>
 					<dd>{model.download}</dd>
 				</div>
 			</dl>
-			{#if model.family === 'AmphionLive' && hasDeviceVoice === false}<p class="voice-note">
-					The local neural voice downloads on demand (263 MB extra).
-				</p>{/if}
 			<div class="session-action">
 				<button class="primary" type="button" disabled={!ready} onclick={startStop}>
 					<Icon name={occupied ? 'stop' : 'mic'} size={19} />{inCall
@@ -426,7 +412,7 @@
 					<div>
 						<h2 id="sample-title">{sampleName} sample</h2>
 						<p>
-							{model.family === 'Haru' ? 'Recorded reply' : 'Supertonic voice'}
+							{model.family === 'Haru' ? 'Recorded reply' : 'Amphion Female voice'}
 							<span aria-hidden="true"> / </span>
 							{timecode(Math.round(sample.duration))}
 						</p>

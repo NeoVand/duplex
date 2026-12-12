@@ -1,49 +1,103 @@
-import { env, pipeline, RawAudio } from '@huggingface/transformers';
-import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
-import moduleUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
+import { DotsTalker } from './talker/model';
 
-const repo = 'onnx-community/Supertonic-TTS-ONNX';
-const revision = 'cff123c84b0655d9d647641f1b532c3cbb8f7faa';
-async function load() {
-	const wasm = env.backends.onnx.wasm;
-	if (wasm) {
-		wasm.numThreads = 1;
-		wasm.wasmPaths = {
-			mjs: new URL(moduleUrl, self.location.origin).href,
-			wasm: new URL(wasmUrl, self.location.origin).href
-		};
-	}
-	env.allowLocalModels = false;
-	const voice = await fetch(
-		'https://huggingface.co/' + repo + '/resolve/' + revision + '/voices/F1.bin',
-		{ credentials: 'omit' }
-	);
-	if (!voice.ok) throw new Error('Could not load the local speech voice.');
-	const style = new Float32Array(await voice.arrayBuffer());
-	const synth = await pipeline('text-to-speech', repo, { revision, device: 'wasm', dtype: 'fp32' });
-	return { synth, style };
-}
+export type SpeechCommand =
+	| { kind: 'load' }
+	| { kind: 'start' | 'finish' | 'cancel'; epoch: number }
+	| { kind: 'append'; epoch: number; text: string };
 export type SpeechResult =
-	| { pcm: Float32Array<ArrayBuffer>; rate: number; epoch: number }
-	| { error: string; epoch: number };
-let loaded: ReturnType<typeof load> | undefined;
-self.onmessage = async ({ data }: { data: { text: string; epoch: number } }) => {
+	| { kind: 'progress'; status: string; progress: number | null }
+	| { kind: 'ready' }
+	| { kind: 'audio'; epoch: number; pcm: Float32Array<ArrayBuffer>; rate: 48000; remaining: number }
+	| { kind: 'complete'; epoch: number }
+	| { kind: 'error'; message: string };
+interface Turn {
+	epoch: number;
+	text: string;
+	finished: boolean;
+	position: number;
+	endPushed: boolean;
+	initialized: boolean;
+}
+let talker: DotsTalker | undefined;
+let current: Turn | undefined;
+let busy = false;
+function send(data: SpeechResult) {
+	self.postMessage(data, { transfer: data.kind === 'audio' ? [data.pcm.buffer] : [] });
+}
+function fail(error: unknown) {
+	current = undefined;
+	send({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+}
+async function pump() {
+	if (!talker || busy) return;
+	busy = true;
 	try {
-		loaded ??= load();
-		const { synth, style } = await loaded;
-		const response = await synth(data.text, { speaker_embeddings: style, num_inference_steps: 4 });
-		const clip: unknown = Array.isArray(response) ? response[0] : response;
-		if (!(clip instanceof RawAudio)) throw new Error('The synthesizer returned no audio.');
-		const mono = Array.isArray(clip.audio) ? clip.audio[0] : clip.audio;
-		const pcm = new Float32Array(mono);
-		self.postMessage({ pcm, rate: clip.sampling_rate, epoch: data.epoch } satisfies SpeechResult, {
-			transfer: [pcm.buffer]
-		});
+		while (current) {
+			const turn: Turn = current;
+			if (!turn.initialized) {
+				talker.reset();
+				turn.initialized = true;
+			}
+			// A trailing word may be split differently once the next Thinker token arrives.
+			const stable = turn.finished
+				? turn.text
+				: turn.text.replace(/[\p{Script=Latin}\p{N}'’-]+$/u, '').trimEnd();
+			const ids = talker.tokenize(stable);
+			let token: number | null = null;
+			if (turn.position < ids.length) token = ids[turn.position++];
+			else if (!turn.finished) break;
+			else if (!turn.endPushed) {
+				token = talker.endToken;
+				turn.endPushed = true;
+			}
+			const { pcm, done } = await talker.step(token, turn.endPushed);
+			if (current !== turn) continue;
+			if (pcm.length)
+				send({
+					kind: 'audio',
+					epoch: turn.epoch,
+					pcm,
+					rate: 48000,
+					remaining: turn.finished
+						? Math.max(0, ids.length - turn.position) + 8
+						: Math.max(24, ids.length - turn.position + 16)
+				});
+			if (done) {
+				send({ kind: 'complete', epoch: turn.epoch });
+				current = undefined;
+			}
+		}
 	} catch (error) {
-		loaded = undefined;
-		self.postMessage({
-			error: error instanceof Error ? error.message : String(error),
-			epoch: data.epoch
-		} satisfies SpeechResult);
+		fail(error);
+	} finally {
+		if (!current) talker.reset();
+		busy = false;
+	}
+}
+self.onmessage = async ({ data }: MessageEvent<SpeechCommand>) => {
+	try {
+		if (data.kind === 'load') {
+			talker = await DotsTalker.load((status, progress) =>
+				send({ kind: 'progress', status, progress })
+			);
+			send({ kind: 'ready' });
+		} else if (data.kind === 'cancel') {
+			current = undefined;
+		} else if (data.kind === 'start') {
+			current = {
+				epoch: data.epoch,
+				text: '',
+				finished: false,
+				position: 0,
+				endPushed: false,
+				initialized: false
+			};
+		} else if (current?.epoch === data.epoch) {
+			if (data.kind === 'append') current.text += data.text;
+			if (data.kind === 'finish') current.finished = true;
+			void pump();
+		}
+	} catch (error) {
+		fail(error);
 	}
 };

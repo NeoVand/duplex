@@ -1,13 +1,16 @@
 /** Downloads are public anonymous GETs. Every committed file belongs to one immutable export. */
 export const release = 'a7bda9853b84a1e97147f8910c28f9e7e37f332c';
+export const talkerRelease = '99b9a5d73ae3dca916d53240f09659791c83c463';
 const hub = 'https://huggingface.co/mohsenvand/AmphionLive-1.0-WebGPU/resolve/';
 export interface GraphSpec {
 	name: string;
 	states: Record<string, (string | number)[]>;
 }
-export interface Bundle {
+export interface Manifest {
 	graphs: GraphSpec[];
 	files: Record<string, number>;
+}
+export interface Bundle extends Manifest {
 	dim: number;
 	ropeDim: number;
 	theta: number;
@@ -25,29 +28,30 @@ export interface Bundle {
 		bias_window: number[];
 	};
 }
-export interface Files {
-	bundle: Bundle;
+export interface Files<B extends Manifest = Bundle> {
+	bundle: B;
 	files: Map<string, Blob>;
 }
 
-export async function loadFiles(
+export async function loadFiles<B extends Manifest = Bundle>(
 	folder: string,
-	report: (fraction: number) => void
-): Promise<Files> {
-	const base = (import.meta.env.VITE_DUPLEX_MODEL_ROOT || hub + release + '/') + folder + '/';
+	report: (fraction: number) => void,
+	revision: string = release
+): Promise<Files<B>> {
+	const base = (import.meta.env.VITE_DUPLEX_MODEL_ROOT || hub + revision + '/') + folder + '/';
 	const response = await fetch(base + 'bundle.json', { credentials: 'omit' });
 	if (!response.ok)
 		throw new Error(
 			'Could not fetch the ' + folder + ' model manifest. Check your connection and retry.'
 		);
-	const bundle = (await response.json()) as Bundle;
+	const bundle = (await response.json()) as B;
 	const entries = Object.entries(bundle.files);
 	const total = entries.reduce((sum, [, n]) => sum + n, 0);
 	const files = new Map<string, Blob>();
 	let dir: FileSystemDirectoryHandle | undefined;
 	try {
 		const root = await navigator.storage.getDirectory();
-		dir = await root.getDirectoryHandle('duplex-' + release + '-' + folder, { create: true });
+		dir = await root.getDirectoryHandle('duplex-' + revision + '-' + folder, { create: true });
 	} catch {
 		/* Private browsing may have only memory storage. */
 	}

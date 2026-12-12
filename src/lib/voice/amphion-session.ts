@@ -1,7 +1,7 @@
 import { DuplexAudio, microphoneError } from '../haru/audio';
 import { rms } from '../haru/trace';
 import type { StudioSnapshot } from './catalog';
-import type { SpeechResult } from './speech.worker';
+import type { SpeechCommand, SpeechResult } from './speech.worker';
 import type { Command, Reply } from './protocol';
 
 export class AmphionSession {
@@ -12,16 +12,15 @@ export class AmphionSession {
 	private muted = false;
 	private volume = 1;
 	private ended = false;
-	private voice?: SpeechSynthesisVoice;
 	private speaking = false;
+	private generating = false;
+	private pendingAudio: Float32Array<ArrayBuffer>[] = [];
+	private lastPatch = 0;
+	private patchMs = 160;
 	private turnComplete = false;
 	private speechBlocks = 0;
 	private speechEpoch = 0;
 	private speechWorker?: Worker;
-	private phrases: string[] = [];
-	private rendering = false;
-	private voiceStatus = '';
-	private voiceFailed = false;
 
 	constructor(private readonly update: (state: Partial<StudioSnapshot>) => void) {}
 
@@ -31,7 +30,6 @@ export class AmphionSession {
 				throw new Error('Enable hardware acceleration in a WebGPU browser, then start again.');
 			if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
 				throw new Error('Use a browser with microphone and Web Audio support.');
-			if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
 			this.audio = new DuplexAudio(16000, 2560);
 			this.audio.setMuted(this.muted);
 			this.audio.setVolume(this.volume);
@@ -54,7 +52,7 @@ export class AmphionSession {
 			await this.audio?.listen(
 				(pcm) => {
 					const energy = rms(pcm);
-					// Device speech can outlast token generation. Let the user cut
+					// Talker playback can outlast token generation. Let the user cut
 					// off buffered playback after the model has finished its turn.
 					this.speechBlocks = this.turnComplete && energy >= 0.02 ? this.speechBlocks + 1 : 0;
 					if (this.speechBlocks === 2) this.cancelSpeech();
@@ -71,7 +69,9 @@ export class AmphionSession {
 								? 'GPU is catching up'
 								: this.speaking
 									? 'Speaking'
-									: this.voiceStatus || 'Listening'
+									: this.generating && this.volume
+										? 'Generating speech'
+										: 'Listening'
 					});
 					this.drain();
 				},
@@ -97,7 +97,7 @@ export class AmphionSession {
 				this.update({ status: reply.status, progress: reply.progress });
 				break;
 			case 'ready':
-				void this.listen();
+				this.prepareTalker();
 				break;
 			case 'processed':
 				this.processing = false;
@@ -113,91 +113,108 @@ export class AmphionSession {
 			case 'interrupt':
 				this.cancelSpeech();
 				break;
+			case 'turn-start':
+				this.cancelSpeech();
+				this.generating = true;
+				this.turnComplete = false;
+				this.speechWorker?.postMessage({
+					kind: 'start',
+					epoch: this.speechEpoch
+				} satisfies SpeechCommand);
+				break;
 			case 'turn-end':
+				this.speechWorker?.postMessage({
+					kind: 'finish',
+					epoch: this.speechEpoch
+				} satisfies SpeechCommand);
 				this.turnComplete = true;
 				break;
 			case 'text':
 				this.turnComplete = false;
 				this.update({ text: reply.text });
-				if (reply.spoken) this.speak(reply.spoken);
+				this.speechWorker?.postMessage({
+					kind: 'append',
+					epoch: this.speechEpoch,
+					text: reply.delta
+				} satisfies SpeechCommand);
 				break;
 		}
 	}
-	private speak(text: string) {
-		if (!this.volume) return;
-		const synth = window.speechSynthesis;
-		const voices = synth?.getVoices().filter((v) => v.localService) ?? [];
-		this.voice ??=
-			voices.find((v) => v.lang.startsWith('en') && v.default) ??
-			voices.find((v) => v.lang.startsWith('en')) ??
-			voices[0];
-		if (!this.voice) {
-			if (this.voiceFailed) return;
-			this.phrases.push(text);
-			this.renderPhrase();
-			return;
-		}
-		const utterance = new SpeechSynthesisUtterance(text);
-		const epoch = this.speechEpoch;
-		utterance.voice = this.voice;
-		utterance.volume = this.volume;
-		utterance.onstart = () => {
-			if (!this.ended && epoch === this.speechEpoch) {
+	private prepareTalker() {
+		const worker = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' });
+		this.speechWorker = worker;
+		worker.onerror = (e) => this.fail(e.message || 'The AmphionLive Talker stopped.');
+		worker.onmessage = ({ data }: MessageEvent<SpeechResult>) => {
+			if (this.ended) return;
+			switch (data.kind) {
+				case 'error':
+					this.fail('AmphionLive Talker: ' + data.message);
+					break;
+				case 'progress':
+					this.update({ status: data.status, progress: data.progress });
+					break;
+				case 'ready':
+					void this.listen();
+					break;
+				case 'audio': {
+					if (data.epoch !== this.speechEpoch || !this.volume) return;
+					const now = performance.now();
+					if (this.lastPatch) this.patchMs = 0.65 * this.patchMs + 0.35 * (now - this.lastPatch);
+					this.lastPatch = now;
+					this.pendingAudio.push(data.pcm);
+					// Build enough lead to play coherent speech on GPUs that generate
+					// patches slower than their 160 ms playback duration.
+					const lead = Math.max(
+						4,
+						Math.min(
+							48,
+							Math.ceil(data.remaining * Math.max(0, (1.25 * this.patchMs) / 160 - 1)) + 3
+						)
+					);
+					if (this.speaking || this.pendingAudio.length >= lead) this.playPending(data.epoch);
+					break;
+				}
+				case 'complete':
+					if (data.epoch === this.speechEpoch) {
+						this.generating = false;
+						this.playPending(data.epoch);
+					}
+					break;
+			}
+		};
+		worker.postMessage({ kind: 'load' } satisfies SpeechCommand);
+	}
+	private playPending(epoch: number) {
+		const blocks = this.pendingAudio.splice(0);
+		for (const block of blocks) {
+			const level = rms(block);
+			if (!Number.isFinite(level)) {
+				this.fail('The AmphionLive Talker returned invalid audio.');
+				return;
+			}
+			if (level > 0.001) {
 				this.speaking = true;
-				this.update({ output: 0.55, status: 'Speaking' });
+				this.update({ status: 'Speaking', output: Math.min(1, level * 8) });
 			}
-		};
-		utterance.onend = utterance.onerror = () => {
-			if (!this.ended && epoch === this.speechEpoch) {
-				this.speaking = false;
-				this.update({ output: 0 });
-			}
-		};
-		synth.speak(utterance);
-	}
-	private renderPhrase() {
-		if (this.rendering || this.voiceFailed || this.ended || !this.phrases.length) return;
-		if (!this.speechWorker) {
-			this.voiceStatus = 'Loading the local English voice';
-			this.speechWorker = new Worker(new URL('./speech.worker.ts', import.meta.url), {
-				type: 'module'
+			this.audio?.playClip(block, 48000, () => {
+				if (!this.ended && epoch === this.speechEpoch) {
+					this.speaking = false;
+					this.update({ output: 0 });
+				}
 			});
-			this.speechWorker.onerror = () => this.speechFailure();
-			this.speechWorker.onmessage = ({ data }: MessageEvent<SpeechResult>) => {
-				this.rendering = false;
-				if ('error' in data) {
-					this.speechFailure();
-					return;
-				}
-				if (!this.ended && data.epoch === this.speechEpoch && this.volume) {
-					this.voiceStatus = '';
-					this.speaking = true;
-					this.update({ status: 'Speaking', output: 0.55 });
-					this.audio?.playClip(data.pcm, data.rate, () => {
-						if (!this.ended && data.epoch === this.speechEpoch) {
-							this.speaking = false;
-							this.update({ output: 0 });
-						}
-					});
-				}
-				this.renderPhrase();
-			};
 		}
-		this.rendering = true;
-		this.speechWorker.postMessage({ text: this.phrases.shift(), epoch: this.speechEpoch });
-	}
-	private speechFailure() {
-		this.voiceFailed = true;
-		this.phrases = [];
-		this.voiceStatus = 'Voice unavailable. Read the transcript or reconnect to retry.';
-		this.update({ status: this.voiceStatus });
 	}
 	private cancelSpeech() {
+		this.generating = false;
+		this.pendingAudio = [];
+		this.lastPatch = 0;
 		this.speechEpoch++;
-		this.phrases = [];
+		this.speechWorker?.postMessage({
+			kind: 'cancel',
+			epoch: this.speechEpoch
+		} satisfies SpeechCommand);
 		this.audio?.cancelClips();
 		this.speaking = false;
-		window.speechSynthesis?.cancel();
 		this.update({ output: 0 });
 	}
 	setMuted(value: boolean) {
@@ -208,7 +225,12 @@ export class AmphionSession {
 	setVolume(value: number) {
 		this.volume = value;
 		this.audio?.setVolume(value);
-		if (!value) this.cancelSpeech();
+		if (!value) {
+			this.pendingAudio = [];
+			this.audio?.cancelClips();
+			this.speaking = false;
+			this.update({ output: 0 });
+		}
 	}
 	private fail(message: string) {
 		if (this.ended) return;

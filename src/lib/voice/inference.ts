@@ -75,7 +75,6 @@ export class AmphionModel {
 	private yieldPending = false;
 	private yieldScores: number[] = [];
 	private transcript = '';
-	private phrase = '';
 	private silence = zeros([1, 1024]);
 	private rowCache = new Map<number, ort.Tensor>();
 	private constructor(
@@ -222,18 +221,13 @@ export class AmphionModel {
 		if (this.transcript && !this.transcript.endsWith('\n')) this.transcript += '\n\n';
 		this.answered = true;
 		this.open = true;
+		send({ kind: 'turn-start' });
 		return first;
 	}
-	private publish(delta: string, end = false) {
+	private publish(delta: string) {
+		if (!delta) return;
 		this.transcript += delta;
-		this.phrase += delta;
-		const flush =
-			end ||
-			/[.!?。！？,，;:]\s*$/.test(this.phrase) ||
-			(this.phrase.length > 85 && /\s/.test(delta));
-		const spoken = flush ? this.phrase.trim() : '';
-		if (flush) this.phrase = '';
-		if (delta || spoken) send({ kind: 'text', text: this.transcript, spoken });
+		send({ kind: 'text', text: this.transcript, delta });
 	}
 	private async slot(encoded: ort.Tensor, level: number) {
 		const cfg = this.config;
@@ -297,7 +291,6 @@ export class AmphionModel {
 		if (this.open && this.talkOver >= cfg.preset.min_user_speech_frames && this.yieldPending) {
 			this.open = false;
 			this.yieldNext = true;
-			this.phrase = '';
 			this.decoder.finish();
 			this.previous = cfg.pad;
 			send({ kind: 'interrupt' });
@@ -306,7 +299,7 @@ export class AmphionModel {
 		if (!this.open && token === cfg.pad && !this.answered && gap >= 20) token = cfg.header[0];
 		if (token === cfg.header[0]) token = await this.startReply();
 		if (token === cfg.end || token === cfg.tool) {
-			this.publish(this.decoder.finish(), true);
+			this.publish(this.decoder.finish());
 			this.open = false;
 			send({ kind: 'turn-end' });
 			this.previous = cfg.end;
@@ -318,7 +311,7 @@ export class AmphionModel {
 
 	async process(pcm: Float32Array) {
 		if (this.position > 3500) {
-			this.publish(this.decoder.finish(), true);
+			this.publish(this.decoder.finish());
 			send({ kind: 'ended' });
 			return;
 		}

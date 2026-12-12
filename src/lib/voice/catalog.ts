@@ -7,7 +7,7 @@ export const models = [
 		size: '0.6B',
 		family: 'AmphionLive',
 		detail: 'The smallest research checkpoint in the series.',
-		download: '1.33 GB'
+		download: '3.21 GB'
 	},
 	{
 		id: 'amphion-1.7b',
@@ -15,7 +15,7 @@ export const models = [
 		size: '1.7B',
 		family: 'AmphionLive',
 		detail: 'A compact model for live, interruptible conversation.',
-		download: '2.21 GB'
+		download: '4.09 GB'
 	},
 	{
 		id: 'amphion-4b',
@@ -23,7 +23,7 @@ export const models = [
 		size: '4B',
 		family: 'AmphionLive',
 		detail: 'A larger Qwen3 dialogue model for capable GPUs.',
-		download: '3.77 GB'
+		download: '5.65 GB'
 	},
 	{
 		id: 'amphion-9b',
@@ -31,7 +31,7 @@ export const models = [
 		size: '9B',
 		family: 'AmphionLive',
 		detail: 'The largest checkpoint, built on the MiMo 9B backbone.',
-		download: '6.93 GB'
+		download: '8.81 GB'
 	},
 	{
 		id: 'haru-4b',
